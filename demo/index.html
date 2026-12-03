@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TunnelDesk · 让连接跨越距离</title><link rel="stylesheet" href="styles.css"></head>
+<body>
+<div class="app">
+  <aside>
+    <a class="brand" href="#"><span class="brand-icon">↗</span><span>TunnelDesk<small>让连接跨越距离</small></span></a>
+    <div class="workspace"><span class="avatar">W</span><div>我的工作空间<small>Windows · 本机</small></div><span class="workspace-dot"></span></div>
+    <div class="section-label">服务器 <span id="server-count">03</span></div>
+    <nav id="servers" aria-label="服务器列表"></nav>
+    <button class="add-server" id="add">＋ 添加服务器</button>
+    <div class="aside-bottom"><div class="local-status"><i class="dot"></i> 本机代理 <span>演示可用</span><small>127.0.0.1:7892</small></div><button class="settings-button" id="settings">⚙ <span>偏好设置</span><span>⌘</span></button><div class="version">TunnelDesk <span>v0.1 · Preview</span></div></div>
+  </aside>
+  <main>
+    <header><div>工作空间 <span>/</span> 服务器详情</div><span class="demo-badge"><i></i> 交互演示 · 无真实连接</span></header>
+    <section class="content">
+      <div class="page-heading"><div><div class="eyebrow">YOUR CONNECTION, EVERYWHERE</div><h1 id="server-title"></h1><p id="server-address" class="mono"></p></div><span id="status" class="status"></span></div>
+      <section class="route-card"><div class="card-heading"><h2>一条隧道，连接你的工作流</h2><span class="tag">SSH REVERSE TUNNEL</span></div><p class="muted">让远端服务器通过本机代理，访问更广阔的网络。</p>
+        <div class="route"><div class="route-node"><div class="node-icon">▤</div><strong>远端服务器</strong><code id="remote-route"></code><span>仅服务器本机访问</span></div><div class="route-line"><span>SSH 加密隧道</span><div></div><small id="tunnel-label">隧道已建立</small></div><div class="route-node"><div class="node-icon">▣</div><strong>你的电脑</strong><code id="local-route"></code><span>本机 VPN 代理</span></div><div class="route-line external"><span>代理转发</span><div></div><small>通过本机网络</small></div><div class="route-node internet"><div class="node-icon">◎</div><strong>外部网络</strong><code>Internet</code><span>开发工具与服务</span></div></div>
+        <div class="route-footer"><span><i class="dot" id="route-dot"></i> <span id="route-summary">连接正常，代理验证通过</span></span><span>端到端 SSH 加密 <span class="lock">◇</span></span></div>
+      </section>
+      <div class="config-grid"><section class="panel"><div class="panel-heading"><h2>代理配置</h2><span>LOCAL → REMOTE</span></div><div class="fields"><label class="wide">本机代理地址<input id="proxy-host" value="127.0.0.1" spellcheck="false"></label><label>本机端口<input id="proxy-port" type="number" min="1" max="65535" value="7892"></label><label>代理协议<select id="protocol"><option value="http">HTTP / HTTPS</option><option value="socks5h">SOCKS5</option></select></label><label>远端监听端口<input id="remote-port" type="number" min="1" max="65535" value="17892"></label></div><div class="panel-note">ⓘ 远端仅监听 127.0.0.1，端口不会对公网开放。</div></section>
+      <section class="panel session-panel"><div class="panel-heading"><h2>连接选项</h2><span class="tag subtle" id="auth-label">SSH 密钥</span></div><div class="option"><div><strong>自动重连</strong><p>网络恢复后，自动重新建立隧道</p></div><input id="reconnect" class="switch" type="checkbox" checked aria-label="自动重连"></div><div class="session-info"><span>连接时长<strong id="duration" class="mono">01:23:45</strong></span><span>远端系统<strong>Linux <span class="system-dot">●</span></strong></span></div><button id="test-proxy" class="text-button">◎ 测试本机代理 <span>↗</span></button></section></div>
+      <div class="actions"><div><button id="connect" class="primary"></button><button id="copy" class="secondary">▧ 复制代理命令</button><button id="diagnose" class="secondary">⌁ 诊断连接</button></div><span>配置仅用于本次演示</span></div>
+      <section class="activity"><div class="panel-heading"><h2>最近活动 <span class="live-label">LIVE</span></h2><button class="text-button" id="clear-logs">清空记录</button></div><div id="logs" aria-live="polite"></div></section>
+      <footer><span><i class="dot"></i> 一切尽在掌握</span><span>电脑保持开机、联网，隧道才能持续工作。</span></footer>
+    </section>
+  </main>
+</div>
+<dialog id="server-dialog"><form id="server-form"><div class="dialog-heading"><div><div class="eyebrow">NEW CONNECTION</div><h2>添加服务器</h2></div><button type="button" class="close" data-close aria-label="关闭">×</button></div><p class="muted">添加一台 Linux 服务器，建立你的下一条连接。</p><label>服务器名称<input name="name" placeholder="例如：上海开发服务器" required maxlength="40"></label><div class="fields"><label class="wide">SSH 地址<input name="host" placeholder="192.0.2.10" required pattern="[a-zA-Z0-9.:-]+"></label><label>SSH 端口<input name="port" type="number" value="22" min="1" max="65535" required></label></div><label>用户名<input name="user" placeholder="ubuntu" required pattern="[a-zA-Z0-9_.-]+"></label><div class="auth-tabs"><button type="button" class="active" data-auth="key">SSH 密钥</button><button type="button" data-auth="password">密码登录</button></div><label id="key-field">私钥文件<input name="key" type="file"><small>演示仅展示文件名，不读取或保存私钥。</small></label><label id="password-field" hidden>登录密码<input name="password" type="password" autocomplete="off" placeholder="演示无需输入真实密码"><small>演示不会保存或发送密码。</small></label><div class="dialog-actions"><button type="button" class="secondary" data-close>取消</button><button type="submit" class="primary">添加服务器</button></div></form></dialog>
+<dialog id="info-dialog"><div class="dialog-heading"><h2 id="info-title"></h2><button class="close" data-close aria-label="关闭">×</button></div><div id="info-body"></div><div class="dialog-actions"><button class="primary" data-close>完成</button></div></dialog>
+<div id="toast" role="status"></div><script src="app.js"></script>
+</body></html>
