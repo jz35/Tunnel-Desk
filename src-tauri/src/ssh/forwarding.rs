@@ -81,7 +81,11 @@ impl Forwarding {
             if forwarding.stop.is_cancelled() {
                 return;
             }
-            reply.accept().await;
+            tokio::select! {
+                biased;
+                _ = forwarding.stop.cancelled() => return,
+                _ = reply.accept() => {},
+            }
             forwarding.accepted.fetch_add(1, Ordering::Relaxed);
             bridge(channel, local, &forwarding.stop).await;
         });

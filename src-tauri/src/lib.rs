@@ -1,1 +1,12 @@
+pub mod app_state;
+pub mod credentials;
+pub mod diagnostics;
+pub mod error;
+pub mod events;
+pub mod host_keys;
+pub mod models;
+pub mod proxy_commands;
+pub mod server_service;
 pub mod ssh;
+pub mod storage;
+mod tunnel;

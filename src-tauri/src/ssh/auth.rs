@@ -17,20 +17,43 @@ pub enum Authentication {
 }
 
 pub fn load_private_key(path: &Path, passphrase: Option<&str>) -> Result<Authentication> {
-    ensure!(
-        path.metadata()?.is_file(),
-        "Private key must be a regular file"
-    );
+    read_private_key(path, passphrase).map_err(|error| error.into())
+}
+
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum KeyReadError {
+    #[error("The private key requires a passphrase")]
+    PassphraseRequired,
+    #[error("Cannot load private key. Check its path, format and passphrase.")]
+    Invalid,
+}
+
+pub(crate) fn read_private_key(
+    path: &Path,
+    passphrase: Option<&str>,
+) -> Result<Authentication, KeyReadError> {
+    if !path
+        .metadata()
+        .map_err(|_| KeyReadError::Invalid)?
+        .is_file()
+    {
+        return Err(KeyReadError::Invalid);
+    }
     let mut text = Zeroizing::new(String::new());
-    std::fs::File::open(path)?
+    std::fs::File::open(path)
+        .map_err(|_| KeyReadError::Invalid)?
         .take(MAX_KEY_SIZE + 1)
-        .read_to_string(&mut text)?;
-    ensure!(
-        text.len() as u64 <= MAX_KEY_SIZE,
-        "Private key exceeds 1 MiB"
-    );
-    let key = decode_secret_key(&text, passphrase).map_err(|_| {
-        anyhow::anyhow!("Cannot decode private key. Check its format and passphrase.")
+        .read_to_string(&mut text)
+        .map_err(|_| KeyReadError::Invalid)?;
+    if text.len() as u64 > MAX_KEY_SIZE {
+        return Err(KeyReadError::Invalid);
+    }
+    let key = decode_secret_key(&text, passphrase).map_err(|error| {
+        if passphrase.is_none() && matches!(error, russh::keys::Error::KeyIsEncrypted) {
+            KeyReadError::PassphraseRequired
+        } else {
+            KeyReadError::Invalid
+        }
     })?;
     Ok(Authentication::PrivateKey(Box::new(key)))
 }

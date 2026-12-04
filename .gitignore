@@ -1,0 +1,4 @@
+/src-tauri/target/
+/target/
+*.sqlite3
+*.sqlite3-*

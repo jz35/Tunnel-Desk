@@ -1,0 +1,550 @@
+use std::{
+    future::Future,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+
+use tokio::sync::{Mutex, broadcast};
+use uuid::Uuid;
+
+use crate::{
+    credentials::{CredentialWorker, missing_credential},
+    diagnostics::{
+        DiagnosticSnapshot, DiagnosticSource, DiagnosticTarget, Diagnostics, ProbeJob,
+        ProbeOutcome, ProbeResult, RunId,
+    },
+    error::{AppError, AppResult, ErrorCode},
+    events::{ConnectionEvent, ConnectionSnapshot, DisconnectReport, OperationId},
+    host_keys::{HostKeyContext, HostKeyDecision, HostKeyService},
+    models::{
+        AppSettings, CredentialUpdate, MutationResult, Revision, SaveServerInput, SecretString,
+        ServerId, ServerView, identity_changed,
+    },
+    storage::Storage,
+    tunnel::{TunnelManager, supervisor},
+};
+
+pub struct ServerService {
+    storage: Storage,
+    credentials: AppResult<CredentialWorker>,
+    gate: Arc<Mutex<()>>,
+    closing: AtomicBool,
+    pub(crate) tunnels: TunnelManager,
+    pub(crate) host_keys: HostKeyService,
+    pub(crate) diagnostics: Diagnostics,
+}
+
+impl ServerService {
+    pub(crate) fn new(storage: Storage, credentials: AppResult<CredentialWorker>) -> Self {
+        Self {
+            storage,
+            credentials,
+            gate: Arc::new(Mutex::new(())),
+            closing: AtomicBool::new(false),
+            tunnels: TunnelManager::default(),
+            host_keys: HostKeyService::default(),
+            diagnostics: Diagnostics::default(),
+        }
+    }
+
+    pub(crate) fn storage(&self) -> &Storage {
+        &self.storage
+    }
+
+    pub async fn connect(
+        self: &Arc<Self>,
+        id: ServerId,
+        supplied: Option<SecretString>,
+    ) -> AppResult<OperationId> {
+        let _server = self.tunnels.gate(id).lock_owned().await;
+        let _registration = self.gate.lock().await;
+        self.ensure_running()?;
+        if let Some(active) = self.tunnels.active(id) {
+            return Ok(active.context.operation_id);
+        }
+        let config = self.storage.get_server(id).await?;
+        self.ensure_running()?;
+        let (operation, probes) = self.tunnels.register(id);
+        let operation_id = operation.context.operation_id;
+        tokio::spawn(supervisor::run(
+            Arc::clone(self),
+            operation,
+            config,
+            supplied,
+            probes,
+        ));
+        Ok(operation_id)
+    }
+
+    pub async fn disconnect(
+        &self,
+        id: ServerId,
+        operation_id: OperationId,
+    ) -> AppResult<DisconnectReport> {
+        let _server = self.tunnels.gate(id).lock_owned().await;
+        if let Some(active) = self
+            .tunnels
+            .active(id)
+            .filter(|op| op.context.operation_id == operation_id)
+        {
+            return self.tunnels.disconnect(active).await;
+        }
+        let snapshot = self.tunnels.snapshot(id);
+        if snapshot.operation_id == Some(operation_id) {
+            return snapshot.cleanup.ok_or_else(stale_operation);
+        }
+        Err(stale_operation())
+    }
+
+    pub fn connection_snapshot(&self, id: ServerId) -> ConnectionSnapshot {
+        self.tunnels.snapshot(id)
+    }
+
+    pub fn subscribe_connections(&self) -> broadcast::Receiver<ConnectionEvent> {
+        self.tunnels.subscribe()
+    }
+
+    pub fn confirm_host_key(
+        &self,
+        context: HostKeyContext,
+        request_id: Uuid,
+        decision: HostKeyDecision,
+    ) -> AppResult<()> {
+        self.ensure_running()?;
+        self.host_keys.confirm(context, request_id, decision)
+    }
+
+    pub async fn verify_tunnel(
+        &self,
+        id: ServerId,
+        operation_id: OperationId,
+        target: crate::ssh::ProbeTarget,
+    ) -> AppResult<u16> {
+        let job =
+            self.queue_diagnostic(id, operation_id, DiagnosticTarget::parse(target.url())?)?;
+        let result = job.wait().await;
+        if result.outcome == ProbeOutcome::Cancelled {
+            return Err(crate::host_keys::cancelled());
+        }
+        result.http_status.ok_or_else(|| {
+            AppError::new(ErrorCode::ProxyUnavailable, "The remote proxy check failed")
+        })
+    }
+
+    pub async fn start_remote_diagnostic(
+        &self,
+        id: ServerId,
+        operation: OperationId,
+    ) -> AppResult<RunId> {
+        let settings = self.get_settings().await?;
+        Ok(self
+            .queue_diagnostic(
+                id,
+                operation,
+                DiagnosticTarget::parse(&settings.diagnostic_url)?,
+            )?
+            .id())
+    }
+
+    pub fn diagnostic_snapshot(&self, run: RunId) -> AppResult<DiagnosticSnapshot> {
+        self.diagnostics.snapshot(run)
+    }
+
+    pub fn recent_diagnostics(&self, id: ServerId) -> Vec<DiagnosticSnapshot> {
+        self.diagnostics.recent(id)
+    }
+
+    pub fn cancel_diagnostic(&self, run: RunId) -> AppResult<()> {
+        self.diagnostics.cancel(run)
+    }
+
+    pub fn subscribe_diagnostics(&self) -> broadcast::Receiver<DiagnosticSnapshot> {
+        self.diagnostics.subscribe()
+    }
+
+    pub async fn proxy_commands(
+        &self,
+        id: ServerId,
+    ) -> AppResult<crate::proxy_commands::ProxyCommandBundle> {
+        let server = self.get(id).await?;
+        let settings = self.get_settings().await?;
+        crate::proxy_commands::generate_with_target(
+            server.draft.proxy.protocol,
+            server.draft.remote_port,
+            &settings.diagnostic_url,
+        )
+    }
+
+    fn queue_diagnostic(
+        &self,
+        id: ServerId,
+        operation: OperationId,
+        target: DiagnosticTarget,
+    ) -> AppResult<Arc<ProbeJob>> {
+        self.ensure_running()?;
+        let (active, context) = self
+            .tunnels
+            .connected(id)
+            .filter(|(_, context)| context.operation_id == operation)
+            .ok_or_else(stale_operation)?;
+        let (job, new) = self
+            .diagnostics
+            .start(context, target, DiagnosticSource::Manual)?;
+        if new
+            && (active.probes.try_send(job.clone()).is_err()
+                || !self
+                    .tunnels
+                    .connected(id)
+                    .is_some_and(|(_, current)| current == context))
+        {
+            job.stop.cancel();
+            self.diagnostics
+                .finish(&job, ProbeResult::new(ProbeOutcome::Cancelled));
+            return Err(stale_operation());
+        }
+        Ok(job)
+    }
+
+    pub(crate) async fn resolve_tunnel_secret(
+        &self,
+        reference: Option<Uuid>,
+        supplied: Option<SecretString>,
+    ) -> AppResult<Option<SecretString>> {
+        if supplied.is_some() {
+            return Ok(supplied);
+        }
+        match reference {
+            Some(reference) => self.credential_worker()?.get(reference).await.map(Some),
+            None => Ok(None),
+        }
+    }
+
+    pub(crate) fn credential_status(&self) -> Option<ErrorCode> {
+        self.credentials.as_ref().err().map(|error| error.code)
+    }
+
+    pub async fn list(&self) -> AppResult<Vec<ServerView>> {
+        self.ensure_running()?;
+        Ok(self
+            .storage
+            .list_servers()
+            .await?
+            .iter()
+            .map(|r| r.to_view())
+            .collect())
+    }
+
+    pub async fn get(&self, id: ServerId) -> AppResult<ServerView> {
+        self.ensure_running()?;
+        Ok(self.storage.get_server(id).await?.to_view())
+    }
+
+    pub async fn save(
+        self: &Arc<Self>,
+        mut input: SaveServerInput,
+    ) -> AppResult<MutationResult<ServerView>> {
+        input.draft = input.draft.validate()?;
+        if input.id.is_some() != input.expected_revision.is_some() {
+            return Err(AppError::invalid_field(
+                "expectedRevision",
+                "Updating an existing server requires its revision",
+            ));
+        }
+        self.mutate_server(input.id, move |service| async move {
+            let _write = service.gate.lock().await;
+            service.ensure_running()?;
+            service.save_inner(input).await
+        })
+        .await
+    }
+
+    async fn save_inner(&self, input: SaveServerInput) -> AppResult<MutationResult<ServerView>> {
+        let old = match input.id {
+            Some(id) => {
+                let record = self.storage.get_server(id).await?;
+                if Some(record.view.revision) != input.expected_revision {
+                    return Err(AppError::conflict());
+                }
+                Some(record)
+            }
+            None => None,
+        };
+        if let Some(record) = old.as_ref()
+            && self.tunnels.active(record.view.id).is_some()
+        {
+            let mut before = record.view.draft.clone();
+            before.name.clone_from(&input.draft.name);
+            if before != input.draft || !matches!(&input.credential_update, CredentialUpdate::Keep)
+            {
+                return Err(active_connection());
+            }
+        }
+        let old_ref = old.as_ref().and_then(|record| record.credential_ref);
+        let mut staged = None;
+        let new_ref = match input.credential_update {
+            CredentialUpdate::Keep => {
+                if old.as_ref().is_some_and(|r| {
+                    r.credential_ref.is_some() && identity_changed(&r.view.draft, &input.draft)
+                }) {
+                    return Err(AppError::new(
+                        ErrorCode::CredentialDecisionRequired,
+                        "Replace or forget the saved credential when changing the server identity",
+                    ));
+                }
+                old_ref
+            }
+            CredentialUpdate::Forget => None,
+            CredentialUpdate::Replace(secret) => {
+                let credentials = self.credential_worker()?;
+                let reference = Uuid::new_v4();
+                self.storage
+                    .stage_credential(reference, Uuid::new_v4())
+                    .await?;
+                if let Err(error) = credentials.put(reference, secret).await {
+                    self.rollback_staged(reference).await;
+                    return Err(error);
+                }
+                staged = Some(reference);
+                Some(reference)
+            }
+        };
+        let commit = self
+            .storage
+            .save_server_tx(
+                input.id.unwrap_or_else(Uuid::new_v4),
+                input.expected_revision,
+                input.draft,
+                new_ref,
+            )
+            .await;
+        match commit {
+            Ok(record) => Ok(self.after_commit(record.view).await),
+            Err(error) => {
+                if let Some(reference) = staged {
+                    self.rollback_staged(reference).await;
+                }
+                Err(error)
+            }
+        }
+    }
+
+    pub async fn delete(
+        self: &Arc<Self>,
+        id: ServerId,
+        revision: Revision,
+    ) -> AppResult<MutationResult<()>> {
+        self.mutate_server(Some(id), move |service| async move {
+            if service.storage.get_server(id).await?.view.revision != revision {
+                return Err(AppError::conflict());
+            }
+            if let Some(active) = service.tunnels.active(id) {
+                let report = service.tunnels.disconnect(active).await?;
+                if !report.local_cleanup_complete {
+                    return Err(AppError::new(
+                        ErrorCode::CleanupIncomplete,
+                        "Local tunnel cleanup could not be confirmed",
+                    ));
+                }
+            }
+            let _write = service.gate.lock().await;
+            service.ensure_running()?;
+            service.storage.delete_server_tx(id, revision).await?;
+            service.tunnels.remove(id);
+            Ok(service.after_commit(()).await)
+        })
+        .await
+    }
+
+    pub async fn forget_credentials(
+        self: &Arc<Self>,
+        id: ServerId,
+        revision: Revision,
+    ) -> AppResult<MutationResult<ServerView>> {
+        self.mutate_server(Some(id), move |service| async move {
+            let _write = service.gate.lock().await;
+            service.ensure_running()?;
+            if service.tunnels.active(id).is_some() {
+                return Err(active_connection());
+            }
+            let old = service.storage.get_server(id).await?;
+            let updated = service
+                .storage
+                .save_server_tx(id, Some(revision), old.view.draft, None)
+                .await?;
+            Ok(service.after_commit(updated.view).await)
+        })
+        .await
+    }
+
+    pub async fn get_settings(&self) -> AppResult<AppSettings> {
+        self.ensure_running()?;
+        self.storage.load_settings().await
+    }
+
+    pub async fn save_settings(self: &Arc<Self>, settings: AppSettings) -> AppResult<AppSettings> {
+        let settings = settings.validate()?;
+        self.mutate(move |service| async move { service.storage.save_settings(settings).await })
+            .await
+    }
+
+    pub async fn load_saved_secret(&self, id: ServerId) -> AppResult<SecretString> {
+        let _gate = self.gate.lock().await;
+        self.ensure_running()?;
+        let reference = self
+            .storage
+            .get_server(id)
+            .await?
+            .credential_ref
+            .ok_or_else(missing_credential)?;
+        self.credential_worker()?.get(reference).await
+    }
+
+    pub async fn pending_cleanup_count(&self) -> AppResult<u32> {
+        self.ensure_running()?;
+        self.storage.pending_cleanup_count().await
+    }
+
+    pub async fn retry_cleanup(self: &Arc<Self>) -> AppResult<u32> {
+        self.mutate(|service| async move { service.drain_cleanup().await })
+            .await
+    }
+
+    pub(crate) async fn recover_pending_cleanup(&self) -> AppResult<u32> {
+        let _gate = self.gate.lock().await;
+        self.storage.recover_staged_jobs().await?;
+        self.drain_cleanup().await
+    }
+
+    async fn drain_cleanup(&self) -> AppResult<u32> {
+        if let Ok(credentials) = self.credentials.as_ref() {
+            for reference in self.storage.list_ready_cleanup().await? {
+                if self.storage.is_credential_referenced(reference).await? {
+                    self.storage
+                        .record_cleanup_failure(reference, "stillReferenced")
+                        .await?;
+                    continue;
+                }
+                match credentials.delete(reference).await {
+                    Ok(()) => self.storage.complete_cleanup(reference).await?,
+                    Err(error) => {
+                        let code = if error.code == ErrorCode::CredentialAccessDenied {
+                            "accessDenied"
+                        } else {
+                            "credentialUnavailable"
+                        };
+                        self.storage.record_cleanup_failure(reference, code).await?;
+                    }
+                }
+            }
+        }
+        self.storage.pending_cleanup_count().await
+    }
+
+    async fn rollback_staged(&self, reference: Uuid) {
+        // Even if marking Ready fails, restart still sees the original Staged record.
+        if self.storage.mark_cleanup_ready(reference).await.is_ok() {
+            let _ = self.drain_cleanup().await;
+        }
+    }
+
+    async fn after_commit<T>(&self, value: T) -> MutationResult<T> {
+        MutationResult {
+            value,
+            cleanup_pending: !matches!(self.drain_cleanup().await, Ok(0)),
+        }
+    }
+
+    fn credential_worker(&self) -> AppResult<&CredentialWorker> {
+        self.credentials.as_ref().map_err(Clone::clone)
+    }
+
+    fn ensure_running(&self) -> AppResult<()> {
+        if self.closing.load(Ordering::Acquire) {
+            Err(AppError::closing())
+        } else {
+            Ok(())
+        }
+    }
+
+    async fn mutate<R, F, Fut>(self: &Arc<Self>, run: F) -> AppResult<R>
+    where
+        R: Send + 'static,
+        F: FnOnce(Arc<Self>) -> Fut + Send + 'static,
+        Fut: Future<Output = AppResult<R>> + Send + 'static,
+    {
+        self.ensure_running()?;
+        let gate = Arc::clone(&self.gate).lock_owned().await;
+        self.ensure_running()?;
+        let service = Arc::clone(self);
+        // Accepted mutations hold the same gate until completion, even if the caller leaves.
+        tokio::spawn(async move {
+            let _gate = gate;
+            run(service).await
+        })
+        .await
+        .map_err(|_| {
+            AppError::new(
+                ErrorCode::Storage,
+                "The configuration operation did not complete",
+            )
+        })?
+    }
+
+    async fn mutate_server<R, F, Fut>(
+        self: &Arc<Self>,
+        id: Option<ServerId>,
+        run: F,
+    ) -> AppResult<R>
+    where
+        R: Send + 'static,
+        F: FnOnce(Arc<Self>) -> Fut + Send + 'static,
+        Fut: Future<Output = AppResult<R>> + Send + 'static,
+    {
+        self.ensure_running()?;
+        let server_gate = match id {
+            Some(id) => Some(self.tunnels.gate(id).lock_owned().await),
+            None => None,
+        };
+        let service = Arc::clone(self);
+        tokio::spawn(async move {
+            let _server_gate = server_gate;
+            service.ensure_running()?;
+            run(service).await
+        })
+        .await
+        .map_err(|_| {
+            AppError::new(
+                ErrorCode::Storage,
+                "The configuration operation did not complete",
+            )
+        })?
+    }
+
+    pub(crate) async fn shutdown(&self) -> AppResult<()> {
+        self.closing.store(true, Ordering::Release);
+        let _gate = self.gate.lock().await;
+        self.tunnels.shutdown().await?;
+        let credentials = match &self.credentials {
+            Ok(worker) => worker.close().await,
+            Err(_) => Ok(()),
+        };
+        let storage = self.storage.close().await;
+        credentials.and(storage)
+    }
+}
+
+fn active_connection() -> AppError {
+    AppError::new(
+        ErrorCode::ConnectionActive,
+        "Disconnect before changing connection settings or credentials",
+    )
+}
+
+fn stale_operation() -> AppError {
+    AppError::new(
+        ErrorCode::StaleOperation,
+        "The connection operation is no longer current",
+    )
+}

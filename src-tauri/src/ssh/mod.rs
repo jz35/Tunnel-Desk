@@ -2,6 +2,10 @@ mod auth;
 mod client;
 mod forwarding;
 mod handler;
+mod remote_exec;
 
 pub use auth::{Authentication, load_private_key};
+pub(crate) use auth::{KeyReadError, read_private_key};
 pub use client::{ProbeTarget, ProxyProtocol, SshSession};
+pub(crate) use handler::HostKeyVerifier;
+pub(crate) use remote_exec::curl_command;

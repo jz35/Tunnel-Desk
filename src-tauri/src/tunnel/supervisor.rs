@@ -1,0 +1,409 @@
+use std::{
+    net::SocketAddr,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+use tokio::{
+    net::TcpStream,
+    sync::{mpsc, watch},
+    time::{Instant, timeout},
+};
+use tokio_util::sync::CancellationToken;
+use zeroize::Zeroizing;
+
+use super::{
+    Operation, ProbeRequest,
+    retry::{RetryClass, STABLE_CONNECTION, classify_failure, jitter, retry_delay},
+};
+use crate::{
+    credentials::missing_credential,
+    diagnostics::{
+        DiagnosticSource, DiagnosticTarget, ProbeJob, ProbeOutcome, ProbeResult, check_proxy,
+    },
+    error::{AppError, AppResult, ErrorCode, FailureStage},
+    events::{ConnectionState, DisconnectReport, Health},
+    host_keys::{Endpoint, HostKey, HostKeyContext, cancelled},
+    models::{AuthMethod, ProxyProtocol, SecretString, ServerDraft, ServerRecord},
+    server_service::ServerService,
+    ssh::{Authentication, HostKeyVerifier, KeyReadError, SshSession, read_private_key},
+};
+
+const LOCAL_PERIOD: Duration = Duration::from_secs(30);
+const FULL_PERIOD: Duration = Duration::from_secs(300);
+const HEALTH_EXPIRY: Duration = Duration::from_secs(600);
+
+pub(crate) async fn run(
+    service: Arc<ServerService>,
+    operation: Arc<Operation>,
+    config: ServerRecord,
+    supplied: Option<SecretString>,
+    mut probes: mpsc::Receiver<ProbeRequest>,
+) {
+    let mut context = operation.context;
+    let draft = config.view.draft;
+    let secret = tokio::select! {
+        biased;
+        _ = operation.stop.cancelled() => Err(cancelled()),
+        value = service.resolve_tunnel_secret(config.credential_ref, supplied) => value,
+    };
+    let secret = match secret {
+        Ok(secret) => secret,
+        Err(error) => {
+            let failure = (!operation.stop.is_cancelled())
+                .then_some((FailureStage::Authenticate, error.code));
+            service.tunnels.finish(context, failure, no_listener());
+            return;
+        }
+    };
+    let operation_key = Mutex::new(None);
+    let mut retries = 0usize;
+    loop {
+        let stop = operation.stop.child_token();
+        let attempt = Attempt {
+            service: &service,
+            context,
+            draft: &draft,
+            stop: &stop,
+            operation_key: &operation_key,
+        };
+        let (failure, report, stable) = attempt.run(secret.as_ref(), &mut probes).await;
+        let (stage, error) = failure;
+        let can_retry = draft.auto_reconnect
+            && report.local_cleanup_complete
+            && classify_failure(stage, error.code) == RetryClass::Transient
+            && !operation.stop.is_cancelled();
+        if !can_retry {
+            let failure = if !report.local_cleanup_complete {
+                Some((FailureStage::Cleanup, ErrorCode::CleanupIncomplete))
+            } else if operation.stop.is_cancelled() || error.code == ErrorCode::Cancelled {
+                None
+            } else {
+                Some((stage, error.code))
+            };
+            service.tunnels.finish(context, failure, report);
+            return;
+        }
+        if stable {
+            retries = 0;
+        }
+        let delay = retry_delay(retries, jitter());
+        retries = retries.saturating_add(1);
+        service
+            .tunnels
+            .waiting_retry(context, stage, error.code, report, delay);
+        tokio::select! {
+            biased;
+            _ = operation.stop.cancelled() => {},
+            _ = tokio::time::sleep(delay) => {},
+        }
+        if let Some(next) = service.tunnels.begin_retry(context) {
+            context = next;
+        } else {
+            let failure = (!operation.stop.is_cancelled()).then_some((stage, error.code));
+            service.tunnels.finish(context, failure, report);
+            return;
+        }
+    }
+}
+
+type Failure = (FailureStage, AppError);
+
+struct Attempt<'a> {
+    service: &'a Arc<ServerService>,
+    context: HostKeyContext,
+    draft: &'a ServerDraft,
+    stop: &'a CancellationToken,
+    operation_key: &'a Mutex<Option<HostKey>>,
+}
+
+impl Attempt<'_> {
+    async fn run(
+        &self,
+        secret: Option<&SecretString>,
+        probes: &mut mpsc::Receiver<ProbeRequest>,
+    ) -> (Failure, DisconnectReport, bool) {
+        let mut session = None;
+        let mut connected = None;
+        let result: Result<(), Failure> = async {
+            let target = check_proxy(&self.draft.proxy, self.stop).await.map_err(|error| (FailureStage::LocalProxy, error))?;
+            self.phase(ConnectionState::Connecting);
+            let mut ssh = self.open(target).await.map_err(|error| {
+                let stage = match error.code {
+                    ErrorCode::HostKeyChanged | ErrorCode::HostKeyRejected | ErrorCode::HostKeyConfirmationExpired
+                    | ErrorCode::HostKeyConfirmationRequired => FailureStage::HostKey,
+                    _ => FailureStage::SshConnect,
+                };
+                (stage, error)
+            })?;
+            self.phase(ConnectionState::Authenticating);
+            let auth = build_auth(self.draft, secret).await;
+            let auth = auth.map_err(|error| (FailureStage::Authenticate, error));
+            let authenticated = match auth {
+                Ok(auth) => ssh.authenticate(&self.draft.username, auth).await,
+                Err((_, error)) => Err(error),
+            };
+            session = Some(ssh);
+            authenticated.map_err(|error| (FailureStage::Authenticate, error))?;
+            self.phase(ConnectionState::OpeningForward);
+            let ssh = session.as_mut().expect("open SSH session");
+            ssh.open_forward(self.draft.remote_port).await.map_err(|error| {
+                let stage = if error.code == ErrorCode::ListenerUnverified { FailureStage::VerifyListener } else { FailureStage::OpenForward };
+                (stage, error)
+            })?;
+            self.phase(ConnectionState::Connected);
+            connected = Some(Instant::now());
+            let diagnostics = self.observe(ssh, target, probes);
+            tokio::pin!(diagnostics);
+            let error = tokio::select! {
+                biased;
+                _ = self.stop.cancelled() => cancelled(),
+                _ = ssh.wait_transport_closed() => AppError::new(ErrorCode::TransportLost, "The SSH session ended"),
+                _ = &mut diagnostics => return Err((FailureStage::Transport, cancelled())),
+            };
+            self.stop.cancel();
+            diagnostics.await;
+            Err((FailureStage::Transport, error))
+        }.await;
+        let stable = connected.is_some_and(|time| time.elapsed() >= STABLE_CONNECTION);
+        self.phase(ConnectionState::CleaningUp);
+        self.stop.cancel();
+        self.service
+            .host_keys
+            .cancel_pending(self.context.operation_id);
+        self.service.diagnostics.cancel_context(self.context);
+        let report = match session.as_mut() {
+            Some(ssh) => ssh.cleanup().await,
+            None => no_listener(),
+        };
+        (
+            result.expect_err("connection ends with an outcome"),
+            report,
+            stable,
+        )
+    }
+
+    fn phase(&self, phase: ConnectionState) {
+        self.service.tunnels.phase(self.context, phase, None);
+    }
+
+    async fn open(&self, target: SocketAddr) -> AppResult<SshSession> {
+        let endpoint = Endpoint {
+            host: self.draft.host.clone(),
+            port: self.draft.ssh_port,
+        };
+        let service = self.service.clone();
+        let context = self.context;
+        let verify_stop = self.stop.clone();
+        let previous_key = self.operation_key.lock().unwrap().clone();
+        let (remember_key, remembered_key) = tokio::sync::oneshot::channel();
+        let (waiting, waiting_rx) = watch::channel(false);
+        let verify: HostKeyVerifier = Box::new(move |key| {
+            Box::pin(async move {
+                if context.attempt_id == 1 {
+                    service
+                        .host_keys
+                        .verify(
+                            service.storage(),
+                            context,
+                            endpoint,
+                            key.clone(),
+                            &verify_stop,
+                            |pending| {
+                                service.tunnels.phase(
+                                    context,
+                                    ConnectionState::AwaitingHostKey,
+                                    Some(pending),
+                                );
+                                waiting.send_replace(true);
+                            },
+                        )
+                        .await?;
+                } else {
+                    service
+                        .host_keys
+                        .verify_retry(service.storage(), endpoint, &key, previous_key.as_ref())
+                        .await?;
+                }
+                let _ = remember_key.send(key);
+                Ok(())
+            })
+        });
+        let session = SshSession::open_verified(
+            (&self.draft.host, self.draft.ssh_port),
+            target,
+            self.stop.clone(),
+            verify,
+            waiting_rx,
+        )
+        .await?;
+        if let Ok(key) = remembered_key.await {
+            *self.operation_key.lock().unwrap() = Some(key);
+        }
+        Ok(session)
+    }
+
+    async fn observe(
+        &self,
+        ssh: &SshSession,
+        address: SocketAddr,
+        probes: &mut mpsc::Receiver<ProbeRequest>,
+    ) {
+        let protocol = match self.draft.proxy.protocol {
+            ProxyProtocol::Http => crate::ssh::ProxyProtocol::Http,
+            ProxyProtocol::Socks5 => crate::ssh::ProxyProtocol::Socks5,
+        };
+        let mut local_at = Instant::now() + jittered(LOCAL_PERIOD);
+        let mut full_at = Instant::now();
+        let mut last_success: Option<Instant> = None;
+        let mut local_failed = false;
+        let mut stale = false;
+        loop {
+            let task = tokio::select! {
+                biased;
+                _ = self.stop.cancelled() => return,
+                Some(job) = probes.recv() => (job.context == self.context).then_some(job),
+                _ = tokio::time::sleep_until(local_at) => {
+                    local_at = Instant::now() + jittered(LOCAL_PERIOD);
+                    let reach = tokio::select! {
+                        biased;
+                        _ = self.stop.cancelled() => return,
+                        result = timeout(Duration::from_secs(3), TcpStream::connect(address)) => result,
+                    };
+                    if !matches!(reach, Ok(Ok(_))) {
+                        local_failed = true;
+                        self.service.tunnels.diagnostic_health(self.context, Health::Degraded, Some(ProbeOutcome::ProxyUnavailable), None, stale);
+                    } else if local_failed {
+                        local_failed = false;
+                        full_at = Instant::now();
+                    }
+                    if !stale && last_success.is_some_and(|time| time.elapsed() >= HEALTH_EXPIRY) {
+                        stale = true;
+                        let snapshot = self.service.connection_snapshot(self.context.server_id);
+                        self.service.tunnels.diagnostic_health(self.context, Health::Unverified, snapshot.check_outcome, None, true);
+                    }
+                    None
+                }
+                _ = tokio::time::sleep_until(full_at) => {
+                    full_at = Instant::now() + jittered(FULL_PERIOD);
+                    let settings = tokio::select! {
+                        biased;
+                        _ = self.stop.cancelled() => return,
+                        settings = self.service.get_settings() => settings,
+                    };
+                    settings.ok().and_then(|settings| DiagnosticTarget::parse(&settings.diagnostic_url).ok())
+                        .and_then(|target| self.service.diagnostics.start(self.context, target, DiagnosticSource::Automatic).ok())
+                        .and_then(|(job, is_new)| is_new.then_some(job))
+                }
+            };
+            if let Some(job) = task {
+                let result = self.run_probe(ssh, protocol, &job, stale).await;
+                if result.outcome == ProbeOutcome::Success {
+                    last_success = Some(Instant::now());
+                    stale = false;
+                }
+            }
+        }
+    }
+
+    async fn run_probe(
+        &self,
+        ssh: &SshSession,
+        protocol: crate::ssh::ProxyProtocol,
+        job: &ProbeJob,
+        stale: bool,
+    ) -> ProbeResult {
+        if self.stop.is_cancelled() || job.stop.is_cancelled() {
+            let result = ProbeResult::new(ProbeOutcome::Cancelled);
+            self.service.diagnostics.finish(job, result);
+            return result;
+        }
+        self.service.diagnostics.mark_running(job);
+        let before = self.service.connection_snapshot(self.context.server_id);
+        self.service.tunnels.diagnostic_health(
+            self.context,
+            Health::Checking,
+            before.check_outcome,
+            None,
+            stale,
+        );
+        let probe = ssh.probe_target(protocol, &job.target, &job.stop);
+        tokio::pin!(probe);
+        let result = tokio::select! {
+            biased;
+            _ = self.stop.cancelled() => {
+                job.stop.cancel();
+                probe.await
+            }
+            result = &mut probe => result,
+        };
+        let health = match result.outcome {
+            ProbeOutcome::Success => Health::Healthy,
+            ProbeOutcome::ToolUnavailable
+            | ProbeOutcome::ExecUnavailable
+            | ProbeOutcome::InvalidOutput => Health::Unverified,
+            ProbeOutcome::Cancelled => before.health,
+            _ => Health::Degraded,
+        };
+        if result.outcome == ProbeOutcome::Cancelled {
+            self.service.tunnels.diagnostic_health(
+                self.context,
+                health,
+                before.check_outcome,
+                None,
+                stale,
+            );
+        } else {
+            self.service.tunnels.diagnostic_health(
+                self.context,
+                health,
+                Some(result.outcome),
+                Some(job.target.public_label()),
+                stale && health != Health::Healthy,
+            );
+        }
+        self.service.diagnostics.finish(job, result);
+        result
+    }
+}
+
+fn no_listener() -> DisconnectReport {
+    DisconnectReport {
+        local_cleanup_complete: true,
+        remote_listener_release_confirmed: None,
+    }
+}
+
+fn jittered(period: Duration) -> Duration {
+    period.mul_f64(1.0 + 0.2 * jitter())
+}
+
+async fn build_auth(
+    draft: &ServerDraft,
+    secret: Option<&SecretString>,
+) -> AppResult<Authentication> {
+    if draft.auth_method == AuthMethod::Password {
+        let secret = secret.ok_or_else(missing_credential)?;
+        return Ok(Authentication::Password(Zeroizing::new(
+            secret.expose().to_owned(),
+        )));
+    }
+    let path = draft.key_path.clone().ok_or_else(invalid_key)?;
+    let passphrase = secret.map(|secret| Zeroizing::new(secret.expose().to_owned()));
+    tokio::task::spawn_blocking(move || {
+        read_private_key(&path, passphrase.as_ref().map(|value| value.as_str()))
+    })
+    .await
+    .map_err(|_| invalid_key())?
+    .map_err(|error| match error {
+        KeyReadError::PassphraseRequired => missing_credential(),
+        KeyReadError::Invalid => invalid_key(),
+    })
+}
+
+fn invalid_key() -> AppError {
+    AppError::new(
+        ErrorCode::PrivateKeyInvalid,
+        "The private key could not be loaded",
+    )
+}
