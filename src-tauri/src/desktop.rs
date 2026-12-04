@@ -1,0 +1,173 @@
+use std::{
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+
+use tauri::{Emitter, Manager, RunEvent, WebviewWindow, WindowEvent};
+use tokio::sync::{Mutex, broadcast::error::RecvError};
+use tokio_util::sync::CancellationToken;
+
+use crate::{
+    app_state::{AppPaths, AppState, StartupReport},
+    commands,
+    error::{AppError, AppResult, ErrorCode},
+    server_service::ServerService,
+};
+
+pub(crate) struct DesktopState {
+    data_path: Option<PathBuf>,
+    app: Mutex<Option<AppState>>,
+    pub catalog: Mutex<u64>,
+    stopping: AtomicBool,
+    exit_in_progress: AtomicBool,
+    exit_ready: AtomicBool,
+    pub stop: CancellationToken,
+}
+
+impl DesktopState {
+    pub async fn access(
+        &self,
+        window: &WebviewWindow,
+    ) -> AppResult<(Arc<ServerService>, StartupReport)> {
+        if window.label() != "main" {
+            return Err(AppError::new(
+                ErrorCode::PlatformUnsupported,
+                "This window cannot access TunnelDesk",
+            ));
+        }
+        let mut app = self.app.lock().await;
+        if self.stopping.load(Ordering::Acquire) {
+            return Err(AppError::closing());
+        }
+        if app.is_none() {
+            let path = self.data_path.as_ref().ok_or_else(|| {
+                AppError::new(
+                    ErrorCode::Storage,
+                    "The application data directory is unavailable",
+                )
+            })?;
+            let state = AppState::initialize(AppPaths::from_directory(path)?).await?;
+            bridge(window.clone(), state.service(), self.stop.clone());
+            *app = Some(state);
+        }
+        let state = app.as_ref().expect("initialized");
+        Ok((state.service().clone(), state.startup_report().clone()))
+    }
+}
+
+fn bridge(window: WebviewWindow, service: &ServerService, stop: CancellationToken) {
+    let mut connections = service.subscribe_connections();
+    let mut diagnostics = service.subscribe_diagnostics();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::select! {
+                _ = stop.cancelled() => break,
+                event = connections.recv() => match event {
+                    Ok(snapshot) => { let _ = window.emit_to("main", "connection_changed", snapshot); }
+                    Err(RecvError::Lagged(_)) => { let _ = window.emit_to("main", "sync_required", ()); }
+                    Err(RecvError::Closed) => break,
+                },
+                event = diagnostics.recv() => match event {
+                    Ok(snapshot) => { let _ = window.emit_to("main", "diagnostic_updated", snapshot); }
+                    Err(RecvError::Lagged(_)) => { let _ = window.emit_to("main", "sync_required", ()); }
+                    Err(RecvError::Closed) => break,
+                }
+            }
+        }
+    });
+}
+
+fn request_exit(handle: &tauri::AppHandle) {
+    let state = handle.state::<DesktopState>();
+    if state.exit_in_progress.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    state.stopping.store(true, Ordering::Release);
+    let handle = handle.clone();
+    tauri::async_runtime::spawn(async move {
+        let state = handle.state::<DesktopState>();
+        let _ = handle.emit_to("main", "shutdown_started", ());
+        state.stop.cancel();
+        let mut app = state.app.lock().await;
+        if let Some(active) = app.as_ref()
+            && let Err(error) = active.service().shutdown().await
+        {
+            let _ = handle.emit_to("main", "shutdown_failed", &error.to_public());
+            state.exit_in_progress.store(false, Ordering::Release);
+            return;
+        }
+        app.take();
+        state.exit_ready.store(true, Ordering::Release);
+        handle.exit(0);
+    });
+}
+
+pub fn run() {
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
+        .setup(|app| {
+            let path = if cfg!(debug_assertions) {
+                std::env::var_os("TUNNELDESK_DEV_DATA_DIR").map(PathBuf::from)
+            } else {
+                None
+            };
+            app.manage(DesktopState {
+                data_path: path.or_else(|| app.path().app_local_data_dir().ok()),
+                app: Mutex::new(None),
+                catalog: Mutex::new(0),
+                stopping: AtomicBool::new(false),
+                exit_in_progress: AtomicBool::new(false),
+                exit_ready: AtomicBool::new(false),
+                stop: CancellationToken::new(),
+            });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::bootstrap,
+            commands::list_servers,
+            commands::save_server,
+            commands::delete_server,
+            commands::forget_credentials,
+            commands::connect_server,
+            commands::disconnect_server,
+            commands::disconnect_all,
+            commands::get_connection_snapshot,
+            commands::confirm_host_key,
+            commands::test_local_proxy,
+            commands::diagnose_server,
+            commands::get_diagnostic_snapshot,
+            commands::cancel_diagnostic,
+            commands::get_proxy_commands,
+            commands::get_settings,
+            commands::save_settings
+        ])
+        .on_window_event(|window, event| {
+            if window.label() == "main"
+                && let WindowEvent::CloseRequested { api, .. } = event
+                && !window
+                    .state::<DesktopState>()
+                    .exit_ready
+                    .load(Ordering::Acquire)
+            {
+                api.prevent_close();
+                request_exit(window.app_handle());
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("TunnelDesk starting desktop runtime");
+    app.run(|handle, event| {
+        if let RunEvent::ExitRequested { api, .. } = event
+            && !handle
+                .state::<DesktopState>()
+                .exit_ready
+                .load(Ordering::Acquire)
+        {
+            api.prevent_exit();
+            request_exit(handle);
+        }
+    });
+}

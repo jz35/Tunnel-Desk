@@ -1,0 +1,20 @@
+{
+  "productName": "TunnelDesk",
+  "version": "0.1.0",
+  "identifier": "com.tunneldesk.desktop",
+  "build": {
+    "beforeDevCommand": "npm run dev:desktop-ui",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      { "label": "main", "title": "TunnelDesk", "width": 1120, "height": 790, "minWidth": 650, "minHeight": 490 }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self'; style-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'"
+    }
+  },
+  "bundle": { "active": false, "icon": ["icons/icon.ico"] }
+}

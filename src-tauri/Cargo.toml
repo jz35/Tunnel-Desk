@@ -4,6 +4,18 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[features]
+desktop = ["dep:tauri", "dep:tauri-build", "dep:tauri-plugin-dialog", "dep:tauri-plugin-clipboard-manager"]
+custom-protocol = ["desktop", "tauri/custom-protocol"]
+
+[[bin]]
+name = "tunneldesk"
+path = "src/main.rs"
+required-features = ["desktop"]
+
+[build-dependencies]
+tauri-build = { version = "2", optional = true }
+
 [dependencies]
 anyhow = "1"
 directories = "6"
@@ -11,6 +23,9 @@ fs2 = "0.4"
 russh = { version = "=0.65.4", default-features = false, features = ["ring", "rsa"] }
 rusqlite = { version = "0.39", features = ["backup", "bundled"] }
 serde = { version = "1", features = ["derive"] }
+tauri = { version = "2", optional = true }
+tauri-plugin-dialog = { version = "2", optional = true }
+tauri-plugin-clipboard-manager = { version = "2", optional = true }
 thiserror = "2"
 time = { version = "0.3", features = ["formatting"] }
 tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }

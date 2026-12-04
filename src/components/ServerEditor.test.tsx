@@ -1,0 +1,29 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeAll, expect, it, vi } from 'vitest'
+import { ServerEditor } from './ServerEditor'
+import { server } from '../state/fixtures'
+
+beforeAll(() => {
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value(this: HTMLDialogElement) { this.open = true } })
+  Object.defineProperty(HTMLDialogElement.prototype, 'close', { configurable: true, value(this: HTMLDialogElement) { this.open = false } })
+})
+afterEach(cleanup)
+
+it('submits a password only when explicitly set to store it', async () => {
+  const save = vi.fn(async () => {})
+  render(<ServerEditor server={server} defaults={server.proxy} active={false} close={vi.fn()} save={save} />)
+  fireEvent.change(screen.getByLabelText('凭据'), { target: { value: 'replace' } })
+  fireEvent.change(screen.getByLabelText('SSH 密码'), { target: { value: 'test-value' } })
+  fireEvent.click(screen.getByRole('button', { name: '保存服务器' }))
+  await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ authMethod: 'password' }), { kind: 'replace', secret: 'test-value' }))
+  expect((screen.getByLabelText('SSH 密码') as HTMLInputElement).value).toBe('')
+})
+
+it('keeps the current input when saving encounters a revision conflict', async () => {
+  const save = vi.fn(async () => { throw { code: 'revisionConflict' } })
+  render(<ServerEditor server={server} defaults={server.proxy} active={false} close={vi.fn()} save={save} />)
+  fireEvent.change(screen.getByLabelText('服务器名称'), { target: { value: '本次编辑' } })
+  fireEvent.click(screen.getByRole('button', { name: '保存服务器' }))
+  expect(await screen.findByRole('alert')).toBeTruthy()
+  expect((screen.getByLabelText('服务器名称') as HTMLInputElement).value).toBe('本次编辑')
+})

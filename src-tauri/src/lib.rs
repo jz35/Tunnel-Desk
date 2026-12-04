@@ -1,5 +1,9 @@
 pub mod app_state;
+#[cfg(feature = "desktop")]
+mod commands;
 pub mod credentials;
+#[cfg(feature = "desktop")]
+pub mod desktop;
 pub mod diagnostics;
 pub mod error;
 pub mod events;

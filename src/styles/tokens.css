@@ -1,0 +1,21 @@
+:root {
+  font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+  font-size: 14px;
+  color: #183449;
+  background: #eef3f5;
+  font-synthesis: none;
+  color-scheme: light;
+  --ink: #183449;
+  --muted: #4b6575;
+  --line: #cddce3;
+  --canvas: #eef3f5;
+  --panel: #f9fcfd;
+  --navy: #172f42;
+  --accent: #20586b;
+  --accent-hover: #17495a;
+  --green: #137464;
+  --amber: #b36b11;
+  --danger: #9d352d;
+  --radius: 12px;
+  --mono: "Cascadia Mono", Consolas, monospace;
+}

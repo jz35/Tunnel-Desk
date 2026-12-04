@@ -287,6 +287,17 @@ impl TunnelManager {
     }
 
     pub async fn shutdown(&self) -> AppResult<()> {
+        let operations = self.cancel_all();
+        let mut result = Ok(());
+        for (_, outcome) in Self::wait_all(operations).await {
+            if let Err(error) = outcome {
+                result = Err(error);
+            }
+        }
+        result
+    }
+
+    pub fn cancel_all(&self) -> Vec<Arc<Operation>> {
         let operations: Vec<_> = self
             .slots
             .lock()
@@ -294,15 +305,22 @@ impl TunnelManager {
             .values()
             .filter_map(|slot| slot.active.clone())
             .collect();
-        let deadline = tokio::time::Instant::now() + CLEANUP_WAIT;
         for operation in &operations {
             self.cancel(operation);
         }
-        let mut result = Ok(());
+        operations
+    }
+
+    pub async fn wait_all(
+        operations: Vec<Arc<Operation>>,
+    ) -> Vec<(ServerId, AppResult<DisconnectReport>)> {
+        let deadline = tokio::time::Instant::now() + CLEANUP_WAIT;
+        let mut result = Vec::with_capacity(operations.len());
         for operation in operations {
-            if let Err(error) = wait_done(&operation, deadline).await {
-                result = Err(error);
-            }
+            result.push((
+                operation.context.server_id,
+                wait_done(&operation, deadline).await,
+            ));
         }
         result
     }

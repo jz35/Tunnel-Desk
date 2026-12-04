@@ -42,6 +42,7 @@ pub struct ConnectionSnapshot {
     pub server_id: ServerId,
     pub operation_id: Option<OperationId>,
     pub attempt_id: u32,
+    #[serde(serialize_with = "serialize_sequence")]
     pub seq: u64,
     pub state: ConnectionState,
     pub health: Health,
@@ -55,6 +56,10 @@ pub struct ConnectionSnapshot {
     pub health_stale: bool,
     pub cleanup: Option<DisconnectReport>,
     pub pending_host_key: Option<PendingHostKey>,
+}
+
+fn serialize_sequence<S: serde::Serializer>(seq: &u64, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.collect_str(seq)
 }
 
 impl ConnectionSnapshot {

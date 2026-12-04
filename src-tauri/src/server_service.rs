@@ -335,11 +335,23 @@ impl ServerService {
         id: ServerId,
         revision: Revision,
     ) -> AppResult<MutationResult<()>> {
+        let result = self.delete_with_report(id, revision).await?;
+        Ok(MutationResult {
+            value: (),
+            cleanup_pending: result.cleanup_pending,
+        })
+    }
+
+    pub async fn delete_with_report(
+        self: &Arc<Self>,
+        id: ServerId,
+        revision: Revision,
+    ) -> AppResult<MutationResult<Option<DisconnectReport>>> {
         self.mutate_server(Some(id), move |service| async move {
             if service.storage.get_server(id).await?.view.revision != revision {
                 return Err(AppError::conflict());
             }
-            if let Some(active) = service.tunnels.active(id) {
+            let report = if let Some(active) = service.tunnels.active(id) {
                 let report = service.tunnels.disconnect(active).await?;
                 if !report.local_cleanup_complete {
                     return Err(AppError::new(
@@ -347,14 +359,26 @@ impl ServerService {
                         "Local tunnel cleanup could not be confirmed",
                     ));
                 }
-            }
+                Some(report)
+            } else {
+                None
+            };
             let _write = service.gate.lock().await;
             service.ensure_running()?;
             service.storage.delete_server_tx(id, revision).await?;
             service.tunnels.remove(id);
-            Ok(service.after_commit(()).await)
+            Ok(service.after_commit(report).await)
         })
         .await
+    }
+
+    pub async fn disconnect_all(&self) -> AppResult<Vec<(ServerId, AppResult<DisconnectReport>)>> {
+        let active = {
+            let _gate = self.gate.lock().await;
+            self.ensure_running()?;
+            self.tunnels.cancel_all()
+        };
+        Ok(TunnelManager::wait_all(active).await)
     }
 
     pub async fn forget_credentials(

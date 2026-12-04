@@ -1,0 +1,40 @@
+export type Protocol = 'http' | 'socks5'
+export type AuthMethod = 'password' | 'privateKey'
+export type ProxyConfig = { loopbackHost: string; port: number; protocol: Protocol }
+export type ServerDraft = {
+  name: string; host: string; sshPort: number; username: string; authMethod: AuthMethod
+  keyPath: string | null; proxy: ProxyConfig; remotePort: number; autoReconnect: boolean
+}
+export type Server = ServerDraft & { id: string; revision: number; hasSavedCredential: boolean }
+export type Settings = { revision: number; closeToTray: boolean; defaultProxy: ProxyConfig; diagnosticUrl: string }
+export type CredentialUpdate = { kind: 'keep' | 'forget' } | { kind: 'replace'; secret: string }
+export type Context = { serverId: string; operationId: string; attemptId: number }
+export type HostDecision = 'reject' | 'acceptOnce' | 'acceptAndRemember' | 'replaceTrusted'
+export type PendingHostKey = Context & {
+  requestId: string; host: string; port: number; algorithm: string; fingerprint: string
+  oldFingerprint: string | null; expiresAt: string
+}
+export type ConnectionState = 'disconnected' | 'checkingProxy' | 'connecting' | 'awaitingHostKey'
+  | 'authenticating' | 'openingForward' | 'connected' | 'waitingRetry' | 'disconnecting' | 'cleaningUp' | 'failed'
+export type Health = 'unknown' | 'unverified' | 'checking' | 'healthy' | 'degraded'
+export type DisconnectReport = { localCleanupComplete: boolean; remoteListenerReleaseConfirmed: boolean | null }
+export type ConnectionSnapshot = Omit<Context, 'operationId'> & {
+  operationId: string | null; seq: string; state: ConnectionState; health: Health; connectedAt: string | null
+  lastError: string | null; failureStage: string | null; retryAt: string | null; checkedAt: string | null
+  checkedTarget: string | null; checkOutcome: ProbeOutcome | null; healthStale: boolean
+  cleanup: DisconnectReport | null; pendingHostKey: PendingHostKey | null
+}
+export type ProbeOutcome = 'success' | 'redirect' | 'targetRejected' | 'targetError' | 'proxyUnavailable'
+  | 'networkOrProxy' | 'tlsFailure' | 'timedOut' | 'toolUnavailable' | 'execUnavailable' | 'invalidOutput' | 'cancelled'
+export type ProbeResult = { outcome: ProbeOutcome; httpStatus: number | null }
+export type LocalResult = { tcpReachable: boolean; https: ProbeResult }
+export type Diagnostic = Context & {
+  runId: string; target: string; source: 'automatic' | 'manual'; phase: 'queued' | 'running' | 'finished'
+  elapsedMs: number | null; result: ProbeResult | null
+}
+export type Catalog = { generation: string; servers: Server[]; connections: ConnectionSnapshot[]; diagnostics: Diagnostic[] }
+export type Startup = { storageReady: boolean; credentialError: string | null; pendingCleanupCount: number }
+export type Bootstrap = Catalog & { schemaVersion: number; settings: Settings; startup: Startup }
+export type Mutation<T> = { value: T; cleanupPending: boolean }
+export type ProxyCommands = { enable: string; clear: string; check: string; scope: string }
+export type PublicError = { code: string; message: string; field: string | null; retryable: boolean }
