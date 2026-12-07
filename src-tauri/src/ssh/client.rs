@@ -15,7 +15,7 @@ use super::{
     auth::authenticate,
     forwarding::Forwarding,
     handler::{HostKeyVerifier, PinnedHandler, Trust},
-    remote_exec::{RemoteProbe, run_probe},
+    remote_exec::{ListenerBindings, ListenerCheck, ListenerCheckError, RemoteProbe, run_probe},
 };
 use crate::{
     diagnostics::{DiagnosticTarget, ProbeOutcome, ProbeResult, classify_curl},
@@ -54,6 +54,7 @@ pub struct SshSession {
     forwarding: Arc<Forwarding>,
     stop: CancellationToken,
     remote_port: Option<u16>,
+    listener_check: Option<ListenerCheck>,
     requested_forward: bool,
     transport_ended: bool,
     transport_guard: Option<TransportGuard>,
@@ -116,6 +117,7 @@ impl SshSession {
             forwarding,
             stop,
             remote_port: None,
+            listener_check: None,
             requested_forward: false,
             transport_ended: false,
             transport_guard: None,
@@ -185,6 +187,7 @@ impl SshSession {
             forwarding,
             stop,
             remote_port: None,
+            listener_check: None,
             requested_forward: false,
             transport_ended: false,
             transport_guard: Some(guard),
@@ -212,6 +215,7 @@ impl SshSession {
     }
 
     pub(crate) async fn open_forward(&mut self, port: u16) -> AppResult<()> {
+        self.check_remote_port_available(port).await?;
         self.requested_forward = true;
         tokio::select! {
             biased;
@@ -224,18 +228,7 @@ impl SshSession {
             }
         }
         self.remote_port = Some(port);
-        let binding = self.read_remote_bindings(port, &self.stop).await;
-        if self.stop.is_cancelled() {
-            return Err(cancelled());
-        }
-        if !binding.is_ok_and(|output| only_ipv4_loopback(&output, port)) {
-            return Err(AppError::new(
-                ErrorCode::ListenerUnverified,
-                "Could not verify that the remote listener is confined to loopback",
-            ));
-        }
-        self.forwarding.enable(port);
-        Ok(())
+        self.verify_remote_forward(port).await
     }
 
     pub(crate) async fn wait_transport_closed(&self) {
@@ -253,6 +246,9 @@ impl SshSession {
             port == 0 || port >= 1024,
             "Remote port must be zero (automatic) or at least 1024"
         );
+        if port != 0 {
+            self.check_remote_port_available(port).await?;
+        }
         let request = async {
             self.handle
                 .tcpip_forward(LOOPBACK, u32::from(port))
@@ -268,13 +264,56 @@ impl SshSession {
         };
         ensure!(port >= 1024, "Server returned an invalid forwarded port");
         self.remote_port = Some(port);
-        let binding = self.read_remote_bindings(port, &self.stop).await?;
-        ensure!(
-            only_ipv4_loopback(&binding, port),
-            "Remote listener is missing or is not confined to IPv4 loopback; forwarding disabled"
-        );
-        self.forwarding.enable(port);
+        self.verify_remote_forward(port).await?;
         Ok(port)
+    }
+
+    async fn check_remote_port_available(&mut self, port: u16) -> AppResult<()> {
+        if self.select_listener_check(port).await? != ListenerBindings::Absent {
+            return Err(AppError::new(
+                ErrorCode::ListenerPortInUse,
+                "The requested remote port already has a TCP listener",
+            ));
+        }
+        Ok(())
+    }
+
+    async fn select_listener_check(&mut self, port: u16) -> AppResult<ListenerBindings> {
+        let (check, bindings) = ListenerCheck::select(&self.handle, port, &self.stop)
+            .await
+            .map_err(listener_error)?;
+        self.listener_check = Some(check);
+        Ok(bindings)
+    }
+
+    async fn verify_remote_forward(&mut self, port: u16) -> AppResult<()> {
+        let bindings = match self.listener_check {
+            Some(check) => check
+                .read(&self.handle, port, &self.stop)
+                .await
+                .map_err(listener_error),
+            None => self.select_listener_check(port).await,
+        };
+        if self.stop.is_cancelled() {
+            return Err(cancelled());
+        }
+        match bindings? {
+            ListenerBindings::Absent => {
+                return Err(AppError::new(
+                    ErrorCode::ListenerUnverified,
+                    "No remote listener was found on the forwarded port",
+                ));
+            }
+            ListenerBindings::OtherAddress => {
+                return Err(AppError::new(
+                    ErrorCode::ListenerAddressMismatch,
+                    "The remote port is listening on an address other than 127.0.0.1",
+                ));
+            }
+            ListenerBindings::Ipv4Loopback => {}
+        }
+        self.forwarding.enable(port);
+        Ok(())
     }
 
     pub async fn probe_https(&self, protocol: ProxyProtocol, target: ProbeTarget) -> Result<u16> {
@@ -388,22 +427,20 @@ impl SshSession {
                 .cancel_tcpip_forward(LOOPBACK, u32::from(port))
                 .await
                 .context("Remote forwarding cancellation failed")?;
-            let output = self
-                .read_remote_bindings(port, &CancellationToken::new())
-                .await?;
+            let stop = CancellationToken::new();
+            let bindings = match self.listener_check.take() {
+                Some(check) => check.read(&self.handle, port, &stop).await?,
+                None => ListenerCheck::select(&self.handle, port, &stop).await?.1,
+            };
             ensure!(
-                output.trim().is_empty(),
-                "A listener is still present on the test port after cancellation"
+                bindings == ListenerBindings::Absent,
+                "A listener is still present on the remote port after cancellation"
             );
             Ok(())
         };
         timeout(CLEANUP_TIMEOUT, cancel_and_verify)
             .await
             .context("Could not confirm remote listener release before the deadline")?
-    }
-
-    async fn read_remote_bindings(&self, port: u16, stop: &CancellationToken) -> Result<String> {
-        self.read_success(RemoteProbe::Listener(port), stop).await
     }
 
     async fn read_success(
@@ -431,6 +468,29 @@ fn connection_error() -> AppError {
     AppError::new(ErrorCode::SshConnection, "The SSH handshake failed")
 }
 
+fn listener_error(error: ListenerCheckError) -> AppError {
+    let (code, message) = match error {
+        ListenerCheckError::ToolUnavailable => (
+            ErrorCode::ListenerToolUnavailable,
+            "No supported remote listener tool is available",
+        ),
+        ListenerCheckError::ExecUnavailable => (
+            ErrorCode::ListenerExecUnavailable,
+            "Could not execute a remote listener check over SSH",
+        ),
+        ListenerCheckError::TimedOut => (
+            ErrorCode::ListenerCheckTimedOut,
+            "Remote listener inspection timed out",
+        ),
+        ListenerCheckError::InvalidOutput => (
+            ErrorCode::ListenerOutputInvalid,
+            "Remote listener inspection failed or returned invalid output",
+        ),
+        ListenerCheckError::Cancelled => return cancelled(),
+    };
+    AppError::new(code, message)
+}
+
 fn network_error() -> AppError {
     AppError::new(
         ErrorCode::SshNetwork,
@@ -454,13 +514,6 @@ impl Drop for SshSession {
     }
 }
 
-fn only_ipv4_loopback(output: &str, port: u16) -> bool {
-    let mut lines = output.lines().filter(|line| !line.trim().is_empty());
-    let expected = format!("{LOOPBACK}:{port}");
-    let valid_line = |line: &str| line.split_ascii_whitespace().nth(3) == Some(expected.as_str());
-    lines.next().is_some_and(valid_line) && lines.all(valid_line)
-}
-
 async fn run_bounded<T>(
     stop: &CancellationToken,
     stage: &str,
@@ -470,22 +523,5 @@ async fn run_bounded<T>(
         biased;
         _ = stop.cancelled() => bail!("{stage} cancelled"),
         result = timeout(NETWORK_TIMEOUT, job) => result.with_context(|| format!("{stage} timed out"))?,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::only_ipv4_loopback;
-
-    #[test]
-    fn listener_verification_fails_closed() {
-        let port = 17892;
-        let expected = "LISTEN 0 128 127.0.0.1:17892 0.0.0.0:*";
-        assert!(only_ipv4_loopback(expected, port));
-        assert!(!only_ipv4_loopback("", port));
-        assert!(!only_ipv4_loopback(expected, 17893));
-        let public = "LISTEN 0 128 0.0.0.0:17892 0.0.0.0:*";
-        assert!(!only_ipv4_loopback(public, port));
-        assert!(!only_ipv4_loopback(&format!("{expected}\n{public}"), port));
     }
 }

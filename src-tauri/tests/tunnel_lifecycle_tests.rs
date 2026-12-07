@@ -22,19 +22,101 @@ use tokio::{
 };
 use tunneldesk::{
     diagnostics::ProbeOutcome,
-    error::ErrorCode,
+    error::{ErrorCode, FailureStage},
     events::{ConnectionEvent, ConnectionState},
     host_keys::HostKeyDecision,
     models::{CredentialUpdate, SaveServerInput},
 };
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ListenerFixture {
+    Ss,
+    SsAbsolutePath,
+    LegacySs,
+    Public,
+    Netstat,
+    NetstatHiddenIpv6,
+    Occupied,
+    ExecDenied,
+    ToolsMissing,
+    InvalidOutput,
+}
+
+impl ListenerFixture {
+    fn expected_error(self) -> Option<ErrorCode> {
+        match self {
+            Self::Public | Self::NetstatHiddenIpv6 => Some(ErrorCode::ListenerAddressMismatch),
+            Self::Occupied => Some(ErrorCode::ListenerPortInUse),
+            Self::ExecDenied => Some(ErrorCode::ListenerExecUnavailable),
+            Self::ToolsMissing => Some(ErrorCode::ListenerToolUnavailable),
+            Self::InvalidOutput => Some(ErrorCode::ListenerOutputInvalid),
+            _ => None,
+        }
+    }
+}
+
 struct SshFixture {
     authenticated: Arc<AtomicUsize>,
     forwarded: tokio::sync::mpsc::UnboundedSender<server::Handle>,
     port: Option<u32>,
-    public_binding: bool,
+    listener: ListenerFixture,
     diagnostic_status: u16,
     stalled_probe: Option<tokio::sync::oneshot::Sender<()>>,
+}
+
+impl SshFixture {
+    fn listener_output(&self, command: &str) -> (u32, String) {
+        let port = match self.listener {
+            ListenerFixture::Occupied => Some(17892),
+            _ => self.port,
+        };
+        let address = if self.listener == ListenerFixture::Public {
+            "0.0.0.0"
+        } else {
+            "127.0.0.1"
+        };
+        let mut output = String::new();
+        match self.listener {
+            ListenerFixture::Netstat | ListenerFixture::NetstatHiddenIpv6
+                if command.contains("netstat -nltW") && command.contains("cat /proc/net/tcp6") =>
+            {
+                output.push_str(
+                    "Active Internet connections (only servers)\nProto Recv-Q Send-Q Local Address Foreign Address State\n",
+                );
+                if let Some(port) = port {
+                    output.push_str(&format!("tcp 0 0 {address}:{port} 0.0.0.0:* LISTEN\n"));
+                }
+                output.push_str("\nTUNNELDESK_TCP6\nsl local_address remote_address st\n");
+                if self.listener == ListenerFixture::NetstatHiddenIpv6
+                    && let Some(port) = port
+                {
+                    output.push_str(&format!(
+                        "0: 00000000000000000000000000000000:{port:04X} 00000000000000000000000000000000:0000 0A\n",
+                    ));
+                }
+                return (0, output);
+            }
+            ListenerFixture::Netstat
+            | ListenerFixture::NetstatHiddenIpv6
+            | ListenerFixture::ToolsMissing => {
+                return (127, output);
+            }
+            ListenerFixture::SsAbsolutePath if command.starts_with("LC_ALL=C ss ") => {
+                return (127, output);
+            }
+            ListenerFixture::LegacySs if command.contains(" -nltH ") => return (1, output),
+            ListenerFixture::LegacySs => {
+                assert_eq!(command, "LC_ALL=C ss -nlt");
+                output.push_str("State Recv-Q Send-Q Local Address:Port Peer Address:Port\n");
+            }
+            ListenerFixture::InvalidOutput => return (0, "unrecognized command output\n".into()),
+            _ => assert!(command.contains("ss -nltH ")),
+        }
+        if let Some(port) = port {
+            output.push_str(&format!("LISTEN 0 128 {address}:{port} 0.0.0.0:*\n"));
+        }
+        (0, output)
+    }
 }
 
 impl server::Handler for SshFixture {
@@ -68,26 +150,25 @@ impl server::Handler for SshFixture {
         command: &[u8],
         session: &mut server::Session,
     ) -> Result<(), Self::Error> {
+        if self.listener == ListenerFixture::ExecDenied {
+            session.channel_failure(channel)?;
+            session.close(channel)?;
+            return Ok(());
+        }
         session.channel_success(channel)?;
-        if command.starts_with(b"command -v curl ") {
+        let (status, output) = if command.starts_with(b"command -v curl ") {
             if let Some(stalled) = self.stalled_probe.take() {
                 let _ = stalled.send(());
                 return Ok(());
             }
-            session.data(channel, self.diagnostic_status.to_string().into_bytes())?;
-        } else if let Some(port) = self.port {
-            assert!(command.starts_with(b"LC_ALL=C ss -nltH "));
-            let address = if self.public_binding {
-                "0.0.0.0"
-            } else {
-                "127.0.0.1"
-            };
-            session.data(
-                channel,
-                format!("LISTEN 0 128 {address}:{port} 0.0.0.0:*\n").into_bytes(),
-            )?;
+            (0, self.diagnostic_status.to_string())
+        } else {
+            self.listener_output(std::str::from_utf8(command).unwrap())
+        };
+        if !output.is_empty() {
+            session.data(channel, output.into_bytes())?;
         }
-        session.exit_status_request(channel, 0)?;
+        session.exit_status_request(channel, status)?;
         session.eof(channel)?;
         session.close(channel)?;
         Ok(())
@@ -135,12 +216,52 @@ async fn next(
 
 #[tokio::test]
 async fn authenticates_after_confirmation_and_bridges_until_disconnect() {
-    exercise_tunnel(false).await;
+    exercise_tunnel(ListenerFixture::Ss).await;
 }
 
 #[tokio::test]
 async fn public_listener_is_rejected_and_cancelled() {
-    exercise_tunnel(true).await;
+    exercise_tunnel(ListenerFixture::Public).await;
+}
+
+#[tokio::test]
+async fn netstat_verifies_forwarding_and_cleanup_when_ss_is_missing() {
+    exercise_tunnel(ListenerFixture::Netstat).await;
+}
+
+#[tokio::test]
+async fn netstat_fallback_rejects_an_ipv6_listener_visible_only_in_proc() {
+    exercise_tunnel(ListenerFixture::NetstatHiddenIpv6).await;
+}
+
+#[tokio::test]
+async fn ss_is_found_at_a_standard_path_when_missing_from_path() {
+    exercise_tunnel(ListenerFixture::SsAbsolutePath).await;
+}
+
+#[tokio::test]
+async fn legacy_ss_listing_works_without_header_suppression_or_filter() {
+    exercise_tunnel(ListenerFixture::LegacySs).await;
+}
+
+#[tokio::test]
+async fn occupied_remote_port_is_reported_before_requesting_forwarding() {
+    exercise_tunnel(ListenerFixture::Occupied).await;
+}
+
+#[tokio::test]
+async fn denied_exec_is_reported_before_requesting_forwarding() {
+    exercise_tunnel(ListenerFixture::ExecDenied).await;
+}
+
+#[tokio::test]
+async fn missing_listener_tools_are_reported_before_requesting_forwarding() {
+    exercise_tunnel(ListenerFixture::ToolsMissing).await;
+}
+
+#[tokio::test]
+async fn malformed_listener_output_is_reported_before_requesting_forwarding() {
+    exercise_tunnel(ListenerFixture::InvalidOutput).await;
 }
 
 #[tokio::test]
@@ -199,7 +320,7 @@ async fn exercise_reconnect(
                 authenticated: auth_count.clone(),
                 forwarded: forwarded.clone(),
                 port: None,
-                public_binding: false,
+                listener: ListenerFixture::Ss,
                 diagnostic_status: 403,
                 stalled_probe: stalled_probe.take(),
             };
@@ -328,7 +449,7 @@ async fn exercise_reconnect(
     server_task.abort();
 }
 
-async fn exercise_tunnel(public_binding: bool) {
+async fn exercise_tunnel(listener_fixture: ListenerFixture) {
     let fixture = TestContext::new();
     let app = fixture.open().await;
     let service = app.service();
@@ -341,7 +462,7 @@ async fn exercise_tunnel(public_binding: bool) {
         authenticated: authenticated.clone(),
         forwarded,
         port: None,
-        public_binding,
+        listener: listener_fixture,
         diagnostic_status: 200,
         stalled_probe: None,
     };
@@ -408,7 +529,7 @@ async fn exercise_tunnel(public_binding: bool) {
             .code,
         ErrorCode::StaleOperation
     );
-    if public_binding {
+    if let Some(error) = listener_fixture.expected_error() {
         let done = timeout(Duration::from_secs(8), async {
             loop {
                 let event = events.recv().await.unwrap();
@@ -420,11 +541,24 @@ async fn exercise_tunnel(public_binding: bool) {
         })
         .await
         .unwrap();
-        assert_eq!(done.last_error, Some(ErrorCode::ListenerUnverified));
-        assert_eq!(
-            done.cleanup.unwrap().remote_listener_release_confirmed,
-            Some(true)
+        assert_eq!(done.last_error, Some(error));
+        assert_eq!(done.failure_stage, Some(FailureStage::VerifyListener));
+        let cleanup = done.cleanup.unwrap();
+        assert!(cleanup.local_cleanup_complete);
+        let forwarding_was_requested = matches!(
+            listener_fixture,
+            ListenerFixture::Public | ListenerFixture::NetstatHiddenIpv6
         );
+        assert_eq!(
+            cleanup.remote_listener_release_confirmed,
+            forwarding_was_requested.then_some(true)
+        );
+        if !forwarding_was_requested {
+            assert!(
+                channel_ready.try_recv().is_err(),
+                "forwarding was requested"
+            );
+        }
     } else {
         next(&mut events, ConnectionState::Connected).await;
         assert_eq!(authenticated.load(Ordering::SeqCst), 1);

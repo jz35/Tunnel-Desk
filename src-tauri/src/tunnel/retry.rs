@@ -21,6 +21,7 @@ pub(super) fn classify_failure(stage: FailureStage, code: ErrorCode) -> RetryCla
         | (Stage::SshConnect, SshTimeout | SshNetwork)
         | (Stage::Authenticate | Stage::OpenForward, SshNetwork)
         | (Stage::Transport, TransportLost) => RetryClass::Transient,
+        (_, code) if code.is_listener_check() => RetryClass::UserAction,
         (
             _,
             HostKeyChanged
@@ -31,8 +32,7 @@ pub(super) fn classify_failure(stage: FailureStage, code: ErrorCode) -> RetryCla
             | CredentialAccessDenied
             | SshAuthentication
             | PrivateKeyInvalid
-            | ForwardRequestRejected
-            | ListenerUnverified,
+            | ForwardRequestRejected,
         ) => RetryClass::UserAction,
         _ => RetryClass::Fatal,
     }

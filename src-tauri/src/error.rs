@@ -34,10 +34,31 @@ pub enum ErrorCode {
     PrivateKeyInvalid,
     ForwardRequestRejected,
     ListenerUnverified,
+    ListenerToolUnavailable,
+    ListenerExecUnavailable,
+    ListenerCheckTimedOut,
+    ListenerOutputInvalid,
+    ListenerPortInUse,
+    ListenerAddressMismatch,
     TransportLost,
     CleanupIncomplete,
     DiagnosticBusy,
     HostKeyConfirmationRequired,
+}
+
+impl ErrorCode {
+    pub(crate) fn is_listener_check(self) -> bool {
+        matches!(
+            self,
+            Self::ListenerUnverified
+                | Self::ListenerToolUnavailable
+                | Self::ListenerExecUnavailable
+                | Self::ListenerCheckTimedOut
+                | Self::ListenerOutputInvalid
+                | Self::ListenerPortInUse
+                | Self::ListenerAddressMismatch
+        )
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
