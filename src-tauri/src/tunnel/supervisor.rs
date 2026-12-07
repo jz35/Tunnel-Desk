@@ -148,7 +148,11 @@ impl Attempt<'_> {
             self.phase(ConnectionState::OpeningForward);
             let ssh = session.as_mut().expect("open SSH session");
             ssh.open_forward(self.draft.remote_port).await.map_err(|error| {
-                let stage = if error.code == ErrorCode::ListenerUnverified { FailureStage::VerifyListener } else { FailureStage::OpenForward };
+                let stage = if error.code.is_listener_check() {
+                    FailureStage::VerifyListener
+                } else {
+                    FailureStage::OpenForward
+                };
                 (stage, error)
             })?;
             self.phase(ConnectionState::Connected);
