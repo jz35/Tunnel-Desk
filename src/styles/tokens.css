@@ -1,5 +1,5 @@
 :root {
-  font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Segoe UI", "Microsoft YaHei", sans-serif;
   font-size: 14px;
   color: #183449;
   background: #eef3f5;
@@ -17,5 +17,5 @@
   --amber: #b36b11;
   --danger: #9d352d;
   --radius: 12px;
-  --mono: "Cascadia Mono", Consolas, monospace;
+  --mono: ui-monospace, "SF Mono", Menlo, Monaco, "Cascadia Mono", Consolas, monospace;
 }

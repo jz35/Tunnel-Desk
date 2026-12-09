@@ -41,10 +41,10 @@ fn secret_debug_is_redacted() {
     assert!(!format!("{:?}", new_server(replace("sensitive-marker"))).contains("sensitive-marker"));
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 #[test]
-#[ignore = "Writes a temporary entry in the native Windows store"]
-fn windows_roundtrip() {
+#[ignore = "Writes a temporary entry in the native OS credential store"]
+fn native_store_roundtrip() {
     use tunneldesk::credentials::{CredentialNamespace, native_store};
     use uuid::Uuid;
     let mut store = native_store(CredentialNamespace::Probe).unwrap();
