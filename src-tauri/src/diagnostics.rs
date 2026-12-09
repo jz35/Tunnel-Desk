@@ -176,7 +176,9 @@ pub async fn test_local_proxy(
         .join(r"System32\curl.exe"),
         "NUL",
     );
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    let (binary, sink) = (std::path::PathBuf::from("/usr/bin/curl"), "/dev/null");
+    #[cfg(not(any(windows, target_os = "macos")))]
     let (binary, sink) = (std::path::PathBuf::from("curl"), "/dev/null");
     let mut command = Command::new(binary);
     command
