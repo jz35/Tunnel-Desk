@@ -23,7 +23,7 @@ fs2 = "0.4"
 russh = { version = "=0.65.4", default-features = false, features = ["ring", "rsa"] }
 rusqlite = { version = "0.39", features = ["backup", "bundled"] }
 serde = { version = "1", features = ["derive"] }
-tauri = { version = "2", optional = true , features = [] }
+tauri = { version = "2", optional = true, features = ["tray-icon"] }
 tauri-plugin-dialog = { version = "2", optional = true }
 tauri-plugin-clipboard-manager = { version = "2", optional = true }
 thiserror = "2"
