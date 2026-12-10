@@ -96,6 +96,14 @@ impl ServerDraft {
         {
             return Err(AppError::invalid_field("username", "Invalid SSH username"));
         }
+        #[cfg(unix)]
+        if self.auth_method == AuthMethod::PrivateKey
+            && let Some(path) = &self.key_path
+            && let Some(rest) = path.to_str().and_then(|s| s.strip_prefix("~/"))
+            && let Some(dirs) = directories::BaseDirs::new()
+        {
+            self.key_path = Some(dirs.home_dir().join(rest));
+        }
         match (&self.auth_method, &self.key_path) {
             (AuthMethod::Password, None) => {}
             (AuthMethod::PrivateKey, Some(path))
