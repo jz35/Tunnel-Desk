@@ -6,6 +6,7 @@ import { CredentialDialog } from './components/CredentialDialog'
 import { DiagnosticsDialog } from './components/DiagnosticsDialog'
 import { Dialog } from './components/Dialog'
 import { HostKeyDialog } from './components/HostKeyDialog'
+import { BrandLogo, CloseIcon, PlusIcon, PowerIcon } from './components/Icons'
 import { ProxyCommandsDialog } from './components/ProxyCommandsDialog'
 import { ServerEditor } from './components/ServerEditor'
 import { ServerSidebar } from './components/ServerSidebar'
@@ -13,6 +14,15 @@ import { SettingsDialog } from './components/SettingsDialog'
 import { useDesktopEvents } from './state/useDesktopEvents'
 import type { Mutation, Server } from './types/contracts'
 import { cleanupText, isActive } from './utils/format'
+
+type Theme = 'light' | 'dark'
+function initialTheme(): Theme {
+  try {
+    const saved = window.localStorage.getItem('tunneldesk.theme')
+    if (saved === 'light' || saved === 'dark') return saved
+  } catch { /* ignore */ }
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+}
 
 type Panel = 'add' | 'edit' | 'delete' | 'forget' | 'credential' | 'local' | 'remote' | 'commands' | 'settings'
 type Notice = { text: string; error?: boolean }
@@ -27,6 +37,12 @@ export function App() {
   const [seenCredentials, setSeenCredentials] = useState<Set<string>>(new Set())
   const [handledKeys, setHandledKeys] = useState<Set<string>>(new Set())
   const [hiddenRuns, setHiddenRuns] = useState<Set<string>>(new Set())
+  const [theme, setTheme] = useState<Theme>(initialTheme)
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    try { window.localStorage.setItem('tunneldesk.theme', theme) } catch { /* ignore */ }
+  }, [theme])
+  const toggleTheme = () => setTheme(current => current === 'dark' ? 'light' : 'dark')
   const servers = store.catalog?.servers ?? []
   const server = servers.find(item => item.id === selected) ?? servers[0]
   const snapshot = server && store.connections[server.id]
@@ -62,34 +78,34 @@ export function App() {
   }
 
   if (!store.catalog || shutdown !== 'running') return <main className="boot">
-    <div className="brand-mark" aria-hidden="true">⇌</div><h1>TunnelDesk</h1>
+    <div className="brand-mark"><BrandLogo size={20} /></div><h1>TunnelDesk</h1>
     {shutdown === 'closing' ? <p role="status">正在关闭隧道和本地数据…</p>
-      : shutdown === 'failed' ? <p className="notice error" role="alert">部分资源仍在清理。请稍后再次关闭窗口。</p>
+      : shutdown === 'failed' ? <p className="notice error" role="alert">部分资源仍在清理。请稍后再次从托盘退出。</p>
       : startupError ? <><p className="notice error" role="alert">{startupError}</p><button className="secondary" onClick={restart}>重试</button></>
       : <p role="status">正在加载服务器…</p>}
   </main>
   const { settings, startup } = store.catalog
   const anyActive = Object.values(store.connections).some(isActive)
   return <div className="workspace">
-    <ServerSidebar servers={servers} connections={store.connections} selected={server?.id} select={setSelected} add={() => show('add')} settings={() => show('settings')} />
+    <ServerSidebar servers={servers} connections={store.connections} selected={server?.id} theme={theme} toggleTheme={toggleTheme} select={setSelected} add={() => show('add')} settings={() => show('settings')} />
     <main className="main">
       <div className="topbar">
-        <span>SSH 反向转发</span>
-        {anyActive && <button className="text-button" disabled={busy} onClick={() => void run(async () => {
+        <span className="topbar-title">SSH 反向转发 <span className="topbar-badge">Reverse Tunnel</span></span>
+        {anyActive && <button className="secondary danger-text" disabled={busy} onClick={() => void run(async () => {
           const reports = await desktop.disconnectAll()
           const issues = reports.flatMap(({ serverId, error, report }) => {
             const reason = error ? describeError(error) : cleanupText(report)
             return reason ? [(servers.find(item => item.id === serverId)?.name ?? '服务器') + '：' + reason] : []
           })
           setNotice({ text: issues.length ? issues.join(' ') : '已断开全部连接。', error: Boolean(issues.length) })
-        })}>断开全部</button>}
+        })}><PowerIcon size={14} />断开全部</button>}
       </div>
       {startupError && <div className="notice error" role="alert">{startupError} <button className="text-button" onClick={restart}>重新同步</button></div>}
       {(startup.credentialError || startup.pendingCleanupCount > 0) && <p className="notice" role="status">
         {startup.credentialError ? '系统凭据库不可用。' : ''}{startup.pendingCleanupCount > 0 ? '有 ' + startup.pendingCleanupCount + ' 条凭据等待清理。' : ''}
       </p>}
-      {notice && <div className={'notice ' + (notice.error ? 'error' : '')} role={notice.error ? 'alert' : 'status'}>{notice.text}
-        <button className="icon-button" onClick={() => setNotice(null)} aria-label="关闭提示">×</button></div>}
+      {notice && <div className={'notice ' + (notice.error ? 'error' : '')} role={notice.error ? 'alert' : 'status'}><span>{notice.text}</span>
+        <button className="icon-button" onClick={() => setNotice(null)} aria-label="关闭提示"><CloseIcon size={15} /></button></div>}
       {server ? <>
         <ConnectionPanel key={server.id} server={server} snapshot={snapshot} busy={busy}
           connect={() => void run(() => connect(server))}
@@ -107,8 +123,9 @@ export function App() {
             setHiddenRuns(new Set([...hiddenRuns, ...diagnostics.map(run => run.runId)].slice(-128)))
           }} />
       </> : <section className="empty">
-        <span className="empty-symbol" aria-hidden="true">⇌</span><h1>添加第一台服务器</h1>
-        <p>通过 SSH，将服务器的代理请求转发到这台电脑。</p><button className="primary" onClick={() => show('add')}>添加服务器</button>
+        <span className="empty-symbol"><BrandLogo size={24} /></span><h1>添加第一台服务器</h1>
+        <p>通过 SSH 反向隧道，将远端服务器的代理请求安全转发到这台电脑。</p>
+        <button className="primary" onClick={() => show('add')}><PlusIcon size={15} />添加服务器</button>
       </section>}
     </main>
     <>

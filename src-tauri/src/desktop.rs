@@ -6,7 +6,11 @@ use std::{
     },
 };
 
-use tauri::{Emitter, Manager, RunEvent, WebviewWindow, WindowEvent};
+use tauri::{
+    Emitter, Manager, RunEvent, WebviewWindow, WindowEvent,
+    menu::{Menu, MenuItem, PredefinedMenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+};
 use tokio::sync::{Mutex, broadcast::error::RecvError};
 use tokio_util::sync::CancellationToken;
 
@@ -16,6 +20,10 @@ use crate::{
     error::{AppError, AppResult, ErrorCode},
     server_service::ServerService,
 };
+
+const TRAY_ID: &str = "main-tray";
+const TRAY_SHOW_ID: &str = "tray-show";
+const TRAY_QUIT_ID: &str = "tray-quit";
 
 pub(crate) struct DesktopState {
     data_path: Option<PathBuf>,
@@ -80,6 +88,46 @@ fn bridge(window: WebviewWindow, service: &ServerService, stop: CancellationToke
     });
 }
 
+fn show_main_window(handle: &tauri::AppHandle) {
+    if let Some(window) = handle.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
+    let show_item = MenuItem::with_id(app, TRAY_SHOW_ID, "打开 TunnelDesk", true, None::<&str>)?;
+    let separator = PredefinedMenuItem::separator(app)?;
+    let quit_item = MenuItem::with_id(app, TRAY_QUIT_ID, "退出", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show_item, &separator, &quit_item])?;
+
+    let mut builder = TrayIconBuilder::with_id(TRAY_ID)
+        .menu(&menu)
+        .tooltip("TunnelDesk")
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            TRAY_SHOW_ID => show_main_window(app),
+            TRAY_QUIT_ID => request_exit(app),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_main_window(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon().cloned() {
+        builder = builder.icon(icon);
+    }
+    builder.build(app)?;
+    Ok(())
+}
+
 fn request_exit(handle: &tauri::AppHandle) {
     let state = handle.state::<DesktopState>();
     if state.exit_in_progress.swap(true, Ordering::AcqRel) {
@@ -96,10 +144,12 @@ fn request_exit(handle: &tauri::AppHandle) {
             && let Err(error) = active.service().shutdown().await
         {
             let _ = handle.emit_to("main", "shutdown_failed", &error.to_public());
+            show_main_window(&handle);
             state.exit_in_progress.store(false, Ordering::Release);
             return;
         }
         app.take();
+        let _ = handle.remove_tray_by_id(TRAY_ID);
         state.exit_ready.store(true, Ordering::Release);
         handle.exit(0);
     });
@@ -124,6 +174,7 @@ pub fn run() {
                 exit_ready: AtomicBool::new(false),
                 stop: CancellationToken::new(),
             });
+            setup_tray(app)?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -154,7 +205,7 @@ pub fn run() {
                     .load(Ordering::Acquire)
             {
                 api.prevent_close();
-                request_exit(window.app_handle());
+                let _ = window.hide();
             }
         })
         .build(tauri::generate_context!())
