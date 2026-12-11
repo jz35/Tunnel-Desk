@@ -1,12 +1,12 @@
 use serde::{Deserialize, Serialize};
-use tauri::{Emitter, State, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use uuid::Uuid;
 
 use crate::{
     app_state::StartupReport,
     desktop::DesktopState,
     diagnostics::{DiagnosticSnapshot, LocalProbeResult, RunId, test_local_proxy as probe_local},
-    error::{AppError, PublicError},
+    error::{AppError, ErrorCode, PublicError},
     events::{ConnectionSnapshot, DisconnectReport, OperationId},
     host_keys::{HostKeyContext, HostKeyDecision},
     models::{
@@ -351,4 +351,23 @@ pub(crate) async fn save_settings(
 ) -> Response<AppSettings> {
     let (service, _) = desktop.access(&window).await?;
     Ok(service.save_settings(settings).await?)
+}
+
+#[tauri::command]
+pub(crate) fn set_locale(
+    window: WebviewWindow,
+    app: AppHandle,
+    locale: String,
+) -> Response<()> {
+    if window.label() != "main" {
+        return Err(AppError::new(
+            ErrorCode::PlatformUnsupported,
+            "This window cannot access TunnelDesk",
+        )
+        .into());
+    }
+    if let Some(tray) = app.try_state::<crate::desktop::TrayHandles>() {
+        tray.set_locale(&locale);
+    }
+    Ok(())
 }

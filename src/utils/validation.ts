@@ -1,32 +1,41 @@
+import { messages } from '../i18n/messages'
+import type { Locale } from '../i18n/messages'
 import type { ServerDraft, Settings } from '../types/contracts'
 
-export function validateDraft(draft: ServerDraft): ServerDraft {
-  const normalized = { ...draft, name: draft.name.trim(), host: draft.host.trim(), username: draft.username.trim(),
+export function validateDraft(draft: ServerDraft, locale: Locale = 'zh-CN'): ServerDraft {
+  const v = messages[locale].validation
+  const normalized = {
+    ...draft,
+    name: draft.name.trim(),
+    host: draft.host.trim(),
+    username: draft.username.trim(),
     keyPath: draft.authMethod === 'privateKey' ? draft.keyPath?.trim() || null : null,
-    proxy: { ...draft.proxy, loopbackHost: draft.proxy.loopbackHost.trim() } }
-  if (!normalized.name || !normalized.host || !normalized.username) throw new Error('请填写服务器名称、地址和用户名。')
-  if (normalized.authMethod === 'privateKey' && !normalized.keyPath) throw new Error('请选择或填写 SSH 私钥路径。')
-  checkPort(normalized.sshPort, 1, 'SSH 端口')
-  checkPort(normalized.proxy.port, 1, '本机代理端口')
-  checkPort(normalized.remotePort, 1024, '远端监听端口')
-  if (!normalized.proxy.loopbackHost) throw new Error('请填写本机代理地址。')
+    proxy: { ...draft.proxy, loopbackHost: draft.proxy.loopbackHost.trim() },
+  }
+  if (!normalized.name || !normalized.host || !normalized.username) throw new Error(v.missingServerFields)
+  if (normalized.authMethod === 'privateKey' && !normalized.keyPath) throw new Error(v.missingKeyPath)
+  checkPort(normalized.sshPort, 1, v.portLabels.sshPort, locale)
+  checkPort(normalized.proxy.port, 1, v.portLabels.localProxyPort, locale)
+  checkPort(normalized.remotePort, 1024, v.portLabels.remotePort, locale)
+  if (!normalized.proxy.loopbackHost) throw new Error(v.missingProxyHost)
   return normalized
 }
 
-export function validateSettings(settings: Settings): Settings {
-  checkPort(settings.defaultProxy.port, 1, '默认代理端口')
+export function validateSettings(settings: Settings, locale: Locale = 'zh-CN'): Settings {
+  const v = messages[locale].validation
+  checkPort(settings.defaultProxy.port, 1, v.portLabels.defaultProxyPort, locale)
   const defaultProxy = { ...settings.defaultProxy, loopbackHost: settings.defaultProxy.loopbackHost.trim() }
-  if (!defaultProxy.loopbackHost) throw new Error('请填写默认代理地址。')
+  if (!defaultProxy.loopbackHost) throw new Error(v.missingDefaultProxyHost)
   let target: URL
-  try { target = new URL(settings.diagnosticUrl) } catch { throw new Error('请输入有效的 HTTPS 诊断地址。') }
+  try { target = new URL(settings.diagnosticUrl) } catch { throw new Error(v.invalidDiagnosticUrl) }
   if (target.protocol !== 'https:' || target.username || target.password || target.hash) {
-    throw new Error('诊断地址必须使用 HTTPS，且不能包含登录信息或片段。')
+    throw new Error(v.invalidDiagnosticUrlRules)
   }
   return { ...settings, defaultProxy, diagnosticUrl: settings.diagnosticUrl.trim() }
 }
 
-function checkPort(value: number, minimum: number, label: string) {
+function checkPort(value: number, minimum: number, label: string, locale: Locale) {
   if (!Number.isInteger(value) || value < minimum || value > 65535) {
-    throw new Error(label + '须在 ' + minimum + '–65535 之间。')
+    throw new Error(messages[locale].validation.portRange(label, minimum))
   }
 }

@@ -311,7 +311,7 @@ p { line-height: 1.55; }
   color: var(--sidebar-ink);
   background: var(--sidebar-hover);
 }
-.theme-toggle {
+.theme-toggle, .locale-toggle {
   flex-shrink: 0;
   color: var(--sidebar-muted);
   border: 1px solid transparent;
@@ -319,7 +319,13 @@ p { line-height: 1.55; }
   width: 32px;
   height: 32px;
 }
-.theme-toggle:hover:not(:disabled) {
+.locale-toggle {
+  font: 600 0.72rem var(--mono);
+  width: auto;
+  min-width: 32px;
+  padding-inline: 7px;
+}
+.theme-toggle:hover:not(:disabled), .locale-toggle:hover:not(:disabled) {
   color: var(--sidebar-ink);
   background: var(--sidebar-hover);
   border-color: var(--line);

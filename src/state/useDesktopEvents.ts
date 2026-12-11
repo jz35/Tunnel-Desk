@@ -1,12 +1,20 @@
 import { useCallback, useEffect, useReducer, useState } from 'react'
 import type { UnlistenFn } from '@tauri-apps/api/event'
 import { describeError, desktop } from '../api/desktop'
+import { useI18n } from '../i18n'
 import type { ConnectionSnapshot, Diagnostic } from '../types/contracts'
 import { initialStore, reduceStore } from './store'
 
+type StartupErrorState =
+  | { kind: 'notDesktop' }
+  | { kind: 'subscribeFailed' }
+  | { kind: 'loadFailed'; error: unknown }
+  | null
+
 export function useDesktopEvents() {
+  const { locale, t } = useI18n()
   const [store, dispatch] = useReducer(reduceStore, initialStore)
-  const [startupError, setStartupError] = useState<string | null>(null)
+  const [startupErrorState, setStartupErrorState] = useState<StartupErrorState>(null)
   const [shutdown, setShutdown] = useState<'running' | 'closing' | 'failed'>('running')
   const [generation, restart] = useReducer((value: number) => value + 1, 0)
   const refresh = useCallback(async () => {
@@ -17,7 +25,7 @@ export function useDesktopEvents() {
 
   useEffect(() => {
     if (!desktop.available()) {
-      setStartupError('请在 TunnelDesk 桌面窗口中打开。开发时运行 npm run tauri:dev。')
+      setStartupErrorState({ kind: 'notDesktop' })
       return
     }
     let disposed = false
@@ -36,11 +44,11 @@ export function useDesktopEvents() {
           if (value.schemaVersion !== 1) throw new Error('Unsupported desktop event schema')
           if (!disposed) {
             dispatch({ type: 'bootstrap', value })
-            setStartupError(null)
+            setStartupErrorState(null)
           }
         }
       } catch (error) {
-        if (!disposed) setStartupError(describeError(error, '无法加载桌面数据，请重试。'))
+        if (!disposed) setStartupErrorState({ kind: 'loadFailed', error })
       } finally {
         inFlight = false
       }
@@ -62,13 +70,18 @@ export function useDesktopEvents() {
       retain(desktop.listen('shutdown_started', () => setShutdown('closing'))),
       retain(desktop.listen('shutdown_failed', () => setShutdown('failed'))),
     ]).then(() => { ready = true; return synchronize() }).catch(() => {
-      if (!disposed) setStartupError('无法订阅桌面事件，请重试。')
+      if (!disposed) setStartupErrorState({ kind: 'subscribeFailed' })
     })
     return () => {
       disposed = true
       listeners.forEach(unlisten => unlisten())
     }
   }, [generation])
+
+  const startupError = !startupErrorState ? null
+    : startupErrorState.kind === 'notDesktop' ? t.boot.openInDesktop
+    : startupErrorState.kind === 'subscribeFailed' ? t.boot.subscribeFailed
+    : describeError(startupErrorState.error, t.boot.loadFailed, locale)
 
   return { store, dispatch, startupError, shutdown, refresh, restart }
 }

@@ -25,10 +25,28 @@ const TRAY_ID: &str = "main-tray";
 const TRAY_SHOW_ID: &str = "tray-show";
 const TRAY_QUIT_ID: &str = "tray-quit";
 
+pub(crate) struct TrayHandles {
+    show_item: MenuItem<tauri::Wry>,
+    quit_item: MenuItem<tauri::Wry>,
+}
+
+impl TrayHandles {
+    pub(crate) fn set_locale(&self, locale: &str) {
+        let (show_label, quit_label) = if locale.to_ascii_lowercase().starts_with("zh") {
+            ("打开 TunnelDesk", "退出")
+        } else {
+            ("Open TunnelDesk", "Quit")
+        };
+        let _ = self.show_item.set_text(show_label);
+        let _ = self.quit_item.set_text(quit_label);
+    }
+}
+
 pub(crate) struct DesktopState {
     data_path: Option<PathBuf>,
     app: Mutex<Option<AppState>>,
     pub catalog: Mutex<u64>,
+    tray_available: bool,
     stopping: AtomicBool,
     exit_in_progress: AtomicBool,
     exit_ready: AtomicBool,
@@ -96,7 +114,7 @@ fn show_main_window(handle: &tauri::AppHandle) {
     }
 }
 
-fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
+fn setup_tray(app: &tauri::App) -> tauri::Result<TrayHandles> {
     let show_item = MenuItem::with_id(app, TRAY_SHOW_ID, "打开 TunnelDesk", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
     let quit_item = MenuItem::with_id(app, TRAY_QUIT_ID, "退出", true, None::<&str>)?;
@@ -125,7 +143,10 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
         builder = builder.icon(icon);
     }
     builder.build(app)?;
-    Ok(())
+    Ok(TrayHandles {
+        show_item,
+        quit_item,
+    })
 }
 
 fn request_exit(handle: &tauri::AppHandle) {
@@ -165,16 +186,23 @@ pub fn run() {
             } else {
                 None
             };
+            let tray_available = match setup_tray(app) {
+                Ok(handles) => {
+                    app.manage(handles);
+                    true
+                }
+                Err(_) => false,
+            };
             app.manage(DesktopState {
                 data_path: path.or_else(|| app.path().app_local_data_dir().ok()),
                 app: Mutex::new(None),
                 catalog: Mutex::new(0),
+                tray_available,
                 stopping: AtomicBool::new(false),
                 exit_in_progress: AtomicBool::new(false),
                 exit_ready: AtomicBool::new(false),
                 stop: CancellationToken::new(),
             });
-            setup_tray(app)?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -194,18 +222,22 @@ pub fn run() {
             commands::cancel_diagnostic,
             commands::get_proxy_commands,
             commands::get_settings,
-            commands::save_settings
+            commands::save_settings,
+            commands::set_locale
         ])
         .on_window_event(|window, event| {
             if window.label() == "main"
                 && let WindowEvent::CloseRequested { api, .. } = event
-                && !window
-                    .state::<DesktopState>()
-                    .exit_ready
-                    .load(Ordering::Acquire)
             {
-                api.prevent_close();
-                let _ = window.hide();
+                let state = window.state::<DesktopState>();
+                if !state.exit_ready.load(Ordering::Acquire) {
+                    api.prevent_close();
+                    if state.tray_available {
+                        let _ = window.hide();
+                    } else {
+                        request_exit(window.app_handle());
+                    }
+                }
             }
         })
         .build(tauri::generate_context!())

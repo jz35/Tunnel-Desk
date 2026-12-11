@@ -1,0 +1,30 @@
+{
+  "version": "0.2.0",
+  "description": "Share your local proxy with remote Linux servers over SSH reverse tunnels.",
+  "homepage": "https://github.com/jz35/Tunnel-Desk",
+  "license": "MIT",
+  "architecture": {
+    "64bit": {
+      "url": "https://github.com/jz35/Tunnel-Desk/releases/download/v0.2.0/TunnelDesk-windows-x64-portable.zip",
+      "hash": "REPLACE_WITH_SHA256_FROM_RELEASE"
+    }
+  },
+  "bin": "TunnelDesk.exe",
+  "shortcuts": [
+    [
+      "TunnelDesk.exe",
+      "TunnelDesk"
+    ]
+  ],
+  "checkver": "github",
+  "autoupdate": {
+    "architecture": {
+      "64bit": {
+        "url": "https://github.com/jz35/Tunnel-Desk/releases/download/v$version/TunnelDesk-windows-x64-portable.zip",
+        "hash": {
+          "url": "$baseurl/SHA256SUMS.txt"
+        }
+      }
+    }
+  }
+}

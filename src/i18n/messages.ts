@@ -1,0 +1,827 @@
+import type { ConnectionState, ProbeOutcome } from '../types/contracts'
+
+export type Locale = 'zh-CN' | 'en-US'
+export type LocalePreference = 'system' | Locale
+
+export interface Messages {
+  common: {
+    cancel: string
+    close: string
+    save: string
+    saving: string
+    copy: string
+    edit: string
+    delete: string
+    retry: string
+    resync: string
+    yes: string
+    no: string
+    on: string
+    off: string
+    choose: string
+  }
+  boot: {
+    closing: string
+    shutdownFailed: string
+    loading: string
+    openInDesktop: string
+    loadFailed: string
+    subscribeFailed: string
+  }
+  topbar: {
+    title: string
+    badge: string
+    disconnectAll: string
+    disconnectedAll: string
+    serverFallback: string
+    closeNotice: string
+    credentialUnavailable: string
+    pendingCleanup: (count: number) => string
+    refreshAfterSaveFailed: string
+    cleanupPendingSuffix: string
+  }
+  sidebar: {
+    servers: string
+    connectedCount: (count: number) => string
+    serverListAria: string
+    addServer: string
+    settings: string
+    switchToLight: string
+    switchToDark: string
+    switchLanguage: string
+    localeBadge: string
+  }
+  empty: {
+    title: string
+    description: string
+    addServer: string
+  }
+  connection: {
+    routeAria: string
+    routeTitle: string
+    remoteListen: string
+    sshTunnel: string
+    localProxy: string
+    connect: string
+    disconnect: string
+    cancelConnect: string
+    cancelReconnect: string
+    proxyCommands: string
+    remoteDiagnostics: string
+    healthHealthy: string
+    healthStale: string
+    healthDegraded: string
+    healthChecking: string
+    healthUnverified: string
+    retryInSeconds: (seconds: number) => string
+    sessionTitle: string
+    authMethod: string
+    authPrivateKey: string
+    authPassword: string
+    autoReconnect: string
+    duration: string
+    durationSeconds: (seconds: number) => string
+    savedCredential: string
+    forgetCredential: string
+    localProxyHint: string
+    testLocalProxy: string
+  }
+  activity: {
+    title: string
+    clear: string
+    empty: string
+    diagnosticMarker: string
+    attemptSuffix: (attempt: number) => string
+  }
+  serverEditor: {
+    addTitle: string
+    editTitle: string
+    nameLabel: string
+    connectionConfigLegend: string
+    sshHost: string
+    sshHostPlaceholder: string
+    sshPort: string
+    username: string
+    authMethod: string
+    privateKeyPath: string
+    localProxyHost: string
+    localProxyPort: string
+    proxyProtocol: string
+    remotePort: string
+    autoReconnect: string
+    credential: string
+    keepSaved: string
+    dontSave: string
+    replaceSaved: string
+    saveToKeychain: string
+    forgetSaved: string
+    sshPassword: string
+    keyPassphrase: string
+    activeEditNote: string
+    saveButton: string
+    enterCredentialError: string
+    saveFailedFallback: string
+    chooseKeyError: string
+    chooseKeyTitle: string
+    savedNotice: string
+  }
+  credentialDialog: {
+    title: (name: string) => string
+    saveToKeychain: string
+    submitting: string
+    savedNotice: string
+  }
+  confirmDialog: {
+    deleteTitle: string
+    forgetTitle: string
+    deleteMessage: (name: string) => string
+    forgetMessage: (name: string) => string
+    confirmDelete: string
+    confirmForget: string
+    deletedNotice: string
+    forgottenNotice: string
+  }
+  hostKey: {
+    changedTitle: string
+    confirmTitle: string
+    warning: string
+    server: string
+    algorithm: string
+    oldFingerprint: string
+    newFingerprint: string
+    fingerprint: string
+    expiresAt: string
+    reject: string
+    replaceTrusted: string
+    acceptOnce: string
+    acceptAndRemember: string
+    confirmFailedFallback: string
+  }
+  diagnostics: {
+    localTitle: string
+    remoteTitle: string
+    localDesc: string
+    remoteDesc: string
+    checking: string
+    localTcp: string
+    reachable: string
+    unreachable: string
+    status: string
+    preparing: string
+    target: string
+    result: string
+    elapsed: string
+    cancel: string
+    start: string
+    probeFailedFallback: string
+    cancelFailedFallback: string
+    phases: Record<'queued' | 'running' | 'finished', string>
+  }
+  proxyCommands: {
+    title: string
+    description: string
+    generating: string
+    enable: string
+    check: string
+    clear: string
+    copyAria: (label: string) => string
+    copiedNotice: string
+    copyFailedError: string
+    generateFailedFallback: string
+  }
+  settings: {
+    title: string
+    legend: string
+    language: string
+    languageSystem: string
+    languageZh: string
+    languageEn: string
+    defaultProxyHost: string
+    defaultProxyPort: string
+    defaultProxyProtocol: string
+    diagnosticUrl: string
+    saveButton: string
+    saveFailedFallback: string
+    savedNotice: string
+  }
+  validation: {
+    missingServerFields: string
+    missingKeyPath: string
+    missingProxyHost: string
+    missingDefaultProxyHost: string
+    invalidDiagnosticUrl: string
+    invalidDiagnosticUrlRules: string
+    portRange: (label: string, min: number) => string
+    portLabels: {
+      sshPort: string
+      localProxyPort: string
+      remotePort: string
+      defaultProxyPort: string
+    }
+  }
+  states: Record<ConnectionState, string>
+  outcomes: Record<ProbeOutcome, string>
+  failures: Record<string, string>
+  failureFallback: string
+  errors: Record<string, string>
+  errorFallback: string
+  cleanup: {
+    localIncomplete: string
+    remoteUnconfirmed: string
+  }
+}
+
+export const messages: Record<Locale, Messages> = {
+  'zh-CN': {
+    common: {
+      cancel: '取消',
+      close: '关闭',
+      save: '保存',
+      saving: '正在保存…',
+      copy: '复制',
+      edit: '编辑',
+      delete: '删除',
+      retry: '重试',
+      resync: '重新同步',
+      yes: '有',
+      no: '无',
+      on: '开启',
+      off: '关闭',
+      choose: '选择',
+    },
+    boot: {
+      closing: '正在关闭隧道和本地数据…',
+      shutdownFailed: '部分资源仍在清理。请稍后再次从托盘退出。',
+      loading: '正在加载服务器…',
+      openInDesktop: '请在 TunnelDesk 桌面窗口中打开。开发时运行 npm run tauri:dev。',
+      loadFailed: '无法加载桌面数据，请重试。',
+      subscribeFailed: '无法订阅桌面事件，请重试。',
+    },
+    topbar: {
+      title: 'SSH 反向转发',
+      badge: 'Reverse Tunnel',
+      disconnectAll: '断开全部',
+      disconnectedAll: '已断开全部连接。',
+      serverFallback: '服务器',
+      closeNotice: '关闭提示',
+      credentialUnavailable: '系统凭据库不可用。',
+      pendingCleanup: count => `有 ${count} 条凭据等待清理。`,
+      refreshAfterSaveFailed: '操作已保存，但界面刷新失败。请重试同步。',
+      cleanupPendingSuffix: ' 系统凭据清理待处理。',
+    },
+    sidebar: {
+      servers: '服务器',
+      connectedCount: count => `已连接 ${count} 台`,
+      serverListAria: '服务器列表',
+      addServer: '添加服务器',
+      settings: '偏好设置',
+      switchToLight: '切换到浅色主题',
+      switchToDark: '切换到深色主题',
+      switchLanguage: 'Switch to English',
+      localeBadge: 'EN',
+    },
+    empty: {
+      title: '添加第一台服务器',
+      description: '通过 SSH 反向隧道，将远端服务器的代理请求安全转发到这台电脑。',
+      addServer: '添加服务器',
+    },
+    connection: {
+      routeAria: '隧道路径',
+      routeTitle: '连接路径',
+      remoteListen: '远端监听',
+      sshTunnel: 'SSH 隧道',
+      localProxy: '本机代理',
+      connect: '连接服务器',
+      disconnect: '断开连接',
+      cancelConnect: '取消连接',
+      cancelReconnect: '取消重连',
+      proxyCommands: '代理命令',
+      remoteDiagnostics: '远端诊断',
+      healthHealthy: '代理可用',
+      healthStale: '代理诊断已过期',
+      healthDegraded: '代理检查异常',
+      healthChecking: '正在检查代理',
+      healthUnverified: '代理未验证',
+      retryInSeconds: seconds => `预计 ${seconds} 秒后重连`,
+      sessionTitle: '会话',
+      authMethod: '认证方式',
+      authPrivateKey: 'SSH 私钥',
+      authPassword: '密码',
+      autoReconnect: '自动重连',
+      duration: '连接时长',
+      durationSeconds: seconds => `${seconds} 秒`,
+      savedCredential: '已保存凭据',
+      forgetCredential: '移除已保存凭据',
+      localProxyHint: '检查本机代理端口连通性与 HTTPS 请求转发。',
+      testLocalProxy: '测试本机代理',
+    },
+    activity: {
+      title: '最近活动',
+      clear: '清空显示',
+      empty: '暂无活动记录。连接服务器或运行代理诊断后，状态变更将显示在此处。',
+      diagnosticMarker: '诊断',
+      attemptSuffix: attempt => ` · 第 ${attempt} 次尝试`,
+    },
+    serverEditor: {
+      addTitle: '添加服务器',
+      editTitle: '编辑服务器',
+      nameLabel: '服务器名称',
+      connectionConfigLegend: '连接配置',
+      sshHost: 'SSH 地址',
+      sshHostPlaceholder: '主机名或 IP',
+      sshPort: 'SSH 端口',
+      username: '用户名',
+      authMethod: '认证方式',
+      privateKeyPath: '私钥路径',
+      localProxyHost: '本机代理地址',
+      localProxyPort: '本机代理端口',
+      proxyProtocol: '代理协议',
+      remotePort: '远端监听端口',
+      autoReconnect: '自动重连',
+      credential: '凭据',
+      keepSaved: '保留已保存凭据',
+      dontSave: '不保存凭据',
+      replaceSaved: '替换已保存凭据',
+      saveToKeychain: '保存到系统凭据库',
+      forgetSaved: '移除已保存凭据',
+      sshPassword: 'SSH 密码',
+      keyPassphrase: '私钥口令',
+      activeEditNote: '连接期间仅可修改名称。',
+      saveButton: '保存服务器',
+      enterCredentialError: '请输入要保存的凭据。',
+      saveFailedFallback: '保存失败，请检查输入。',
+      chooseKeyError: '无法打开文件选择器。你也可以直接填写私钥路径。',
+      chooseKeyTitle: '选择 SSH 私钥',
+      savedNotice: '服务器配置已保存。',
+    },
+    credentialDialog: {
+      title: name => `连接 ${name}`,
+      saveToKeychain: '保存到系统凭据库',
+      submitting: '正在提交…',
+      savedNotice: '凭据已保存。',
+    },
+    confirmDialog: {
+      deleteTitle: '删除服务器',
+      forgetTitle: '移除已保存凭据',
+      deleteMessage: name => `将删除「${name}」的配置和已保存凭据，并先断开该服务器的活动隧道。`,
+      forgetMessage: name => `下次连接「${name}」时，可能需要重新输入凭据。`,
+      confirmDelete: '确认删除',
+      confirmForget: '确认移除',
+      deletedNotice: '已删除服务器。',
+      forgottenNotice: '已移除保存的凭据。',
+    },
+    hostKey: {
+      changedTitle: '服务器主机指纹已变更',
+      confirmTitle: '确认服务器主机指纹',
+      warning: '请先从可信渠道核对指纹。确认后才会向服务器提交登录凭据。',
+      server: '服务器',
+      algorithm: '算法',
+      oldFingerprint: '旧指纹',
+      newFingerprint: '新指纹',
+      fingerprint: '指纹',
+      expiresAt: '确认截止',
+      reject: '拒绝',
+      replaceTrusted: '替换已保存指纹',
+      acceptOnce: '仅本次信任',
+      acceptAndRemember: '保存并信任',
+      confirmFailedFallback: '无法处理这次指纹确认。',
+    },
+    diagnostics: {
+      localTitle: '本机代理诊断',
+      remoteTitle: '远端代理诊断',
+      localDesc: '分别检查本机端口和 HTTPS 请求。',
+      remoteDesc: '从远端的回环监听端口发起 HTTPS 请求。',
+      checking: '检查中…',
+      localTcp: '本机 TCP',
+      reachable: '可达',
+      unreachable: '不可达',
+      status: '诊断状态',
+      preparing: '准备中',
+      target: '目标',
+      result: '结果',
+      elapsed: '耗时',
+      cancel: '取消诊断',
+      start: '开始检查',
+      probeFailedFallback: '无法完成本次代理检查。',
+      cancelFailedFallback: '取消诊断失败。',
+      phases: {
+        queued: '正在排队',
+        running: '检查中',
+        finished: '检查完成',
+      },
+    },
+    proxyCommands: {
+      title: '远端代理命令',
+      description: '在远端 Bash 或 Zsh 中执行，仅作用于当前终端及其子进程。清理不会恢复先前的自定义值。',
+      generating: '正在生成…',
+      enable: '启用代理',
+      check: '检查代理',
+      clear: '清理变量',
+      copyAria: label => `复制${label}`,
+      copiedNotice: '已复制到剪贴板。',
+      copyFailedError: '无法写入剪贴板，请选中命令手动复制。',
+      generateFailedFallback: '无法生成代理命令。',
+    },
+    settings: {
+      title: '偏好设置',
+      legend: '默认代理与诊断',
+      language: '界面语言',
+      languageSystem: '跟随系统',
+      languageZh: '简体中文',
+      languageEn: 'English',
+      defaultProxyHost: '默认代理地址',
+      defaultProxyPort: '默认代理端口',
+      defaultProxyProtocol: '默认代理协议',
+      diagnosticUrl: 'HTTPS 诊断目标',
+      saveButton: '保存偏好',
+      saveFailedFallback: '保存偏好失败。',
+      savedNotice: '偏好已保存。',
+    },
+    validation: {
+      missingServerFields: '请填写服务器名称、地址和用户名。',
+      missingKeyPath: '请选择或填写 SSH 私钥路径。',
+      missingProxyHost: '请填写本机代理地址。',
+      missingDefaultProxyHost: '请填写默认代理地址。',
+      invalidDiagnosticUrl: '请输入有效的 HTTPS 诊断地址。',
+      invalidDiagnosticUrlRules: '诊断地址必须使用 HTTPS，且不能包含登录信息或片段。',
+      portRange: (label, min) => `${label}须在 ${min}–65535 之间。`,
+      portLabels: {
+        sshPort: 'SSH 端口',
+        localProxyPort: '本机代理端口',
+        remotePort: '远端监听端口',
+        defaultProxyPort: '默认代理端口',
+      },
+    },
+    states: {
+      disconnected: '未连接',
+      checkingProxy: '检查本机代理',
+      connecting: '连接 SSH',
+      awaitingHostKey: '等待确认指纹',
+      authenticating: '验证登录凭据',
+      openingForward: '建立反向转发',
+      connected: '隧道已连接',
+      waitingRetry: '等待重连',
+      disconnecting: '正在断开',
+      cleaningUp: '正在清理',
+      failed: '连接失败',
+    },
+    outcomes: {
+      success: '目标可达',
+      redirect: '目标返回重定向',
+      targetRejected: '目标站点拒绝请求',
+      targetError: '目标站点返回错误',
+      proxyUnavailable: '本机代理不可达',
+      networkOrProxy: '网络或代理协商失败',
+      tlsFailure: 'TLS 验证失败',
+      timedOut: '检查超时',
+      toolUnavailable: '缺少 curl，代理未验证',
+      execUnavailable: '无法执行远端检查，代理未验证',
+      invalidOutput: '诊断输出异常',
+      cancelled: '诊断已取消',
+    },
+    failures: {
+      proxyUnavailable: '无法连接本机代理。请检查代理是否运行，以及端口是否正确。',
+      sshNetwork: 'SSH 网络中断或不可达。',
+      sshConnection: 'SSH 握手失败。',
+      sshTimeout: 'SSH 操作超时。',
+      sshAuthentication: 'SSH 认证失败。请核对密码、私钥和服务器支持的登录方式。',
+      credentialMissing: '需要本次连接的密码或私钥口令。',
+      credentialUnavailable: '系统凭据库不可用。',
+      credentialAccessDenied: '系统凭据库拒绝访问。',
+      privateKeyInvalid: '无法读取私钥，请核对路径、格式和口令。',
+      hostKeyRejected: '主机指纹未获信任。',
+      hostKeyChanged: '主机公钥已变更，请从可信渠道核对指纹。',
+      hostKeyConfirmationRequired: '请重新发起连接并确认主机指纹。',
+      hostKeyConfirmationExpired: '指纹确认已过期。',
+      forwardRequestRejected: '服务端拒绝反向转发。请检查远端端口和 SSH 转发策略。',
+      listenerUnverified: 'SSH 服务端接受了转发，但未查到对应的远端监听，已停止连接。',
+      listenerToolUnavailable: '远端 SSH 会话找不到可用的 ss 或 netstat。请检查服务器上的工具和 PATH。',
+      listenerExecUnavailable: '无法通过 SSH 执行远端监听检查。请检查账号的远程命令权限和登录 shell。',
+      listenerCheckTimedOut: '远端监听检查超时。请检查服务器响应后重试。',
+      listenerOutputInvalid: '远端监听检查命令失败或返回了无法识别的输出。请检查 ss 或 netstat 的版本和输出。',
+      listenerPortInUse: '远端监听端口已有 TCP 服务使用。请在 TunnelDesk 中改用空闲的远端监听端口。',
+      listenerAddressMismatch: '远端实际监听了 127.0.0.1 以外的地址，已停止连接。请检查服务器的 SSH 监听绑定设置（如 GatewayPorts）。',
+      transportLost: 'SSH 会话已中断。',
+      cleanupIncomplete: '尚未确认 SSH 资源清理。',
+    },
+    failureFallback: '连接操作失败。',
+    errors: {
+      revisionConflict: '配置已更新，请核对新配置后重新提交。',
+      credentialMissing: '本次连接需要密码或私钥口令。',
+      credentialUnavailable: '系统凭据库不可用。',
+      credentialAccessDenied: '系统凭据库拒绝访问。',
+      credentialDecisionRequired: '修改登录身份时，请明确替换或移除原凭据。',
+      dataDirectoryInUse: '数据目录正在被另一个 TunnelDesk 窗口使用。',
+      storage: '无法访问本地数据。',
+      notFound: '该条目已不存在。',
+      appClosing: '应用正在关闭。',
+      connectionActive: '请先断开该服务器，再修改连接设置或凭据。',
+      staleOperation: '该连接操作已结束或已变化，请刷新后重试。',
+      hostKeyConfirmationExpired: '主机指纹确认已过期，请重新连接。',
+      diagnosticBusy: '已有诊断正在运行。',
+      cleanupIncomplete: '尚未确认连接清理。请稍后重试。',
+      validation: '输入不符合要求，请检查地址、端口或凭据长度。',
+    },
+    errorFallback: '操作失败，请重试。',
+    cleanup: {
+      localIncomplete: '尚未确认本地隧道资源清理。',
+      remoteUnconfirmed: '连接已结束，远端监听释放尚未确认。',
+    },
+  },
+  'en-US': {
+    common: {
+      cancel: 'Cancel',
+      close: 'Close',
+      save: 'Save',
+      saving: 'Saving…',
+      copy: 'Copy',
+      edit: 'Edit',
+      delete: 'Delete',
+      retry: 'Retry',
+      resync: 'Resync',
+      yes: 'Yes',
+      no: 'No',
+      on: 'On',
+      off: 'Off',
+      choose: 'Browse',
+    },
+    boot: {
+      closing: 'Closing tunnels and local storage…',
+      shutdownFailed: 'Some resources are still cleaning up. Please quit again from the tray shortly.',
+      loading: 'Loading servers…',
+      openInDesktop: 'Please open inside the TunnelDesk desktop window. Run npm run tauri:dev for development.',
+      loadFailed: 'Unable to load desktop data. Please try again.',
+      subscribeFailed: 'Unable to subscribe to desktop events. Please try again.',
+    },
+    topbar: {
+      title: 'SSH Reverse Forwarding',
+      badge: 'Reverse Tunnel',
+      disconnectAll: 'Disconnect All',
+      disconnectedAll: 'Disconnected all active tunnels.',
+      serverFallback: 'Server',
+      closeNotice: 'Dismiss notice',
+      credentialUnavailable: 'System credential store is unavailable.',
+      pendingCleanup: count => `${count} credential cleanup job(s) pending.`,
+      refreshAfterSaveFailed: 'Saved changes, but failed to refresh the UI. Please resync.',
+      cleanupPendingSuffix: ' System credential cleanup is pending.',
+    },
+    sidebar: {
+      servers: 'Servers',
+      connectedCount: count => `${count} connected`,
+      serverListAria: 'Server list',
+      addServer: 'Add Server',
+      settings: 'Settings',
+      switchToLight: 'Switch to light theme',
+      switchToDark: 'Switch to dark theme',
+      switchLanguage: '切换到简体中文',
+      localeBadge: '中',
+    },
+    empty: {
+      title: 'Add your first server',
+      description: 'Safely share your local proxy with remote Linux servers over an SSH reverse tunnel.',
+      addServer: 'Add Server',
+    },
+    connection: {
+      routeAria: 'Tunnel Route',
+      routeTitle: 'Tunnel Path',
+      remoteListen: 'Remote Listener',
+      sshTunnel: 'SSH Tunnel',
+      localProxy: 'Local Proxy',
+      connect: 'Connect',
+      disconnect: 'Disconnect',
+      cancelConnect: 'Cancel Connection',
+      cancelReconnect: 'Cancel Retry',
+      proxyCommands: 'Proxy Commands',
+      remoteDiagnostics: 'Remote Diagnostics',
+      healthHealthy: 'Proxy Healthy',
+      healthStale: 'Diagnostics Stale',
+      healthDegraded: 'Proxy Degraded',
+      healthChecking: 'Checking Proxy',
+      healthUnverified: 'Proxy Unverified',
+      retryInSeconds: seconds => `Retrying in ${seconds}s`,
+      sessionTitle: 'Session',
+      authMethod: 'Authentication',
+      authPrivateKey: 'SSH Private Key',
+      authPassword: 'Password',
+      autoReconnect: 'Auto-Reconnect',
+      duration: 'Uptime',
+      durationSeconds: seconds => `${seconds}s`,
+      savedCredential: 'Saved Credential',
+      forgetCredential: 'Forget Saved Credential',
+      localProxyHint: 'Verify local proxy port reachability and HTTPS forwarding.',
+      testLocalProxy: 'Test Local Proxy',
+    },
+    activity: {
+      title: 'Recent Activity',
+      clear: 'Clear',
+      empty: 'No recent activity yet. State changes will appear here once you connect or run diagnostics.',
+      diagnosticMarker: 'Probe',
+      attemptSuffix: attempt => ` · Attempt ${attempt}`,
+    },
+    serverEditor: {
+      addTitle: 'Add Server',
+      editTitle: 'Edit Server',
+      nameLabel: 'Server Name',
+      connectionConfigLegend: 'Connection Configuration',
+      sshHost: 'SSH Host',
+      sshHostPlaceholder: 'Hostname or IP',
+      sshPort: 'SSH Port',
+      username: 'Username',
+      authMethod: 'Auth Method',
+      privateKeyPath: 'Private Key Path',
+      localProxyHost: 'Local Proxy Host',
+      localProxyPort: 'Local Proxy Port',
+      proxyProtocol: 'Proxy Protocol',
+      remotePort: 'Remote Listen Port',
+      autoReconnect: 'Auto-reconnect on drop',
+      credential: 'Credential',
+      keepSaved: 'Keep saved credential',
+      dontSave: 'Do not save credential',
+      replaceSaved: 'Replace saved credential',
+      saveToKeychain: 'Save to system credential store',
+      forgetSaved: 'Remove saved credential',
+      sshPassword: 'SSH Password',
+      keyPassphrase: 'Key Passphrase',
+      activeEditNote: 'Only the server name can be edited while connected.',
+      saveButton: 'Save Server',
+      enterCredentialError: 'Please enter the credential to save.',
+      saveFailedFallback: 'Failed to save server. Please check your input.',
+      chooseKeyError: 'Unable to open file picker. You can enter the private key path directly.',
+      chooseKeyTitle: 'Select SSH Private Key',
+      savedNotice: 'Server configuration saved.',
+    },
+    credentialDialog: {
+      title: name => `Connect to ${name}`,
+      saveToKeychain: 'Save to system credential store',
+      submitting: 'Submitting…',
+      savedNotice: 'Credential saved.',
+    },
+    confirmDialog: {
+      deleteTitle: 'Delete Server',
+      forgetTitle: 'Forget Saved Credential',
+      deleteMessage: name => `This will delete "${name}", remove its saved credential, and disconnect any active tunnel first.`,
+      forgetMessage: name => `You may be prompted to enter credentials again next time you connect to "${name}".`,
+      confirmDelete: 'Confirm Delete',
+      confirmForget: 'Confirm Remove',
+      deletedNotice: 'Server deleted.',
+      forgottenNotice: 'Saved credential removed.',
+    },
+    hostKey: {
+      changedTitle: 'Server Host Key Changed',
+      confirmTitle: 'Verify Server Host Key',
+      warning: 'Verify the fingerprint via a trusted channel. Credentials will only be sent after you confirm.',
+      server: 'Server',
+      algorithm: 'Algorithm',
+      oldFingerprint: 'Previous Fingerprint',
+      newFingerprint: 'New Fingerprint',
+      fingerprint: 'Fingerprint',
+      expiresAt: 'Expires At',
+      reject: 'Reject',
+      replaceTrusted: 'Replace Trusted Key',
+      acceptOnce: 'Trust Once',
+      acceptAndRemember: 'Trust & Save',
+      confirmFailedFallback: 'Unable to submit host key decision.',
+    },
+    diagnostics: {
+      localTitle: 'Local Proxy Diagnostics',
+      remoteTitle: 'Remote Tunnel Diagnostics',
+      localDesc: 'Test local TCP reachability and HTTPS forwarding through your local proxy.',
+      remoteDesc: 'Send an HTTPS request from the remote server through the reverse tunnel listener.',
+      checking: 'Checking…',
+      localTcp: 'Local TCP',
+      reachable: 'Reachable',
+      unreachable: 'Unreachable',
+      status: 'Status',
+      preparing: 'Preparing',
+      target: 'Target',
+      result: 'Result',
+      elapsed: 'Elapsed',
+      cancel: 'Cancel Probe',
+      start: 'Run Check',
+      probeFailedFallback: 'Unable to complete proxy diagnostics.',
+      cancelFailedFallback: 'Failed to cancel diagnostics.',
+      phases: {
+        queued: 'Queued',
+        running: 'Running',
+        finished: 'Finished',
+      },
+    },
+    proxyCommands: {
+      title: 'Remote Proxy Commands',
+      description: 'Run in a remote Bash or Zsh session. Applies only to the current shell and its child processes; unsetting will not restore prior values.',
+      generating: 'Generating…',
+      enable: 'Enable Proxy',
+      check: 'Verify Proxy',
+      clear: 'Unset Variables',
+      copyAria: label => `Copy ${label}`,
+      copiedNotice: 'Copied to clipboard.',
+      copyFailedError: 'Unable to write to clipboard. Please select and copy the command manually.',
+      generateFailedFallback: 'Unable to generate proxy commands.',
+    },
+    settings: {
+      title: 'Settings',
+      legend: 'Default Proxy & Diagnostics',
+      language: 'Language',
+      languageSystem: 'Follow System',
+      languageZh: '简体中文',
+      languageEn: 'English',
+      defaultProxyHost: 'Default Proxy Host',
+      defaultProxyPort: 'Default Proxy Port',
+      defaultProxyProtocol: 'Default Proxy Protocol',
+      diagnosticUrl: 'HTTPS Diagnostic Target',
+      saveButton: 'Save Settings',
+      saveFailedFallback: 'Failed to save settings.',
+      savedNotice: 'Settings saved.',
+    },
+    validation: {
+      missingServerFields: 'Please enter the server name, host, and username.',
+      missingKeyPath: 'Please select or enter an SSH private key path.',
+      missingProxyHost: 'Please enter a local proxy host.',
+      missingDefaultProxyHost: 'Please enter a default proxy host.',
+      invalidDiagnosticUrl: 'Please enter a valid HTTPS diagnostic URL.',
+      invalidDiagnosticUrlRules: 'Diagnostic URL must use HTTPS and cannot contain credentials or fragments.',
+      portRange: (label, min) => `${label} must be an integer between ${min} and 65535.`,
+      portLabels: {
+        sshPort: 'SSH port',
+        localProxyPort: 'Local proxy port',
+        remotePort: 'Remote listen port',
+        defaultProxyPort: 'Default proxy port',
+      },
+    },
+    states: {
+      disconnected: 'Disconnected',
+      checkingProxy: 'Checking Local Proxy',
+      connecting: 'Connecting SSH',
+      awaitingHostKey: 'Awaiting Host Key',
+      authenticating: 'Authenticating',
+      openingForward: 'Opening Forward',
+      connected: 'Connected',
+      waitingRetry: 'Waiting to Retry',
+      disconnecting: 'Disconnecting',
+      cleaningUp: 'Cleaning Up',
+      failed: 'Failed',
+    },
+    outcomes: {
+      success: 'Target Reachable',
+      redirect: 'Target Redirected',
+      targetRejected: 'Target Rejected Request',
+      targetError: 'Target Returned Error',
+      proxyUnavailable: 'Local Proxy Unreachable',
+      networkOrProxy: 'Network or Proxy Failed',
+      tlsFailure: 'TLS Verification Failed',
+      timedOut: 'Timed Out',
+      toolUnavailable: 'curl Missing (Unverified)',
+      execUnavailable: 'Remote Exec Unavailable (Unverified)',
+      invalidOutput: 'Invalid Probe Output',
+      cancelled: 'Diagnostics Cancelled',
+    },
+    failures: {
+      proxyUnavailable: 'Unable to reach the local proxy. Ensure it is running and check the port.',
+      sshNetwork: 'SSH network unreachable or interrupted.',
+      sshConnection: 'SSH handshake failed.',
+      sshTimeout: 'SSH operation timed out.',
+      sshAuthentication: 'SSH authentication failed. Check your password, key, and server auth methods.',
+      credentialMissing: 'A password or key passphrase is required for this connection.',
+      credentialUnavailable: 'System credential store is unavailable.',
+      credentialAccessDenied: 'Access to the system credential store was denied.',
+      privateKeyInvalid: 'Unable to read private key. Check the path, format, and passphrase.',
+      hostKeyRejected: 'Server host key was rejected.',
+      hostKeyChanged: 'Server host key has changed. Verify the new fingerprint via a trusted channel.',
+      hostKeyConfirmationRequired: 'Reconnect and verify the server host key.',
+      hostKeyConfirmationExpired: 'Host key confirmation expired.',
+      forwardRequestRejected: 'Server rejected reverse port forwarding. Check the remote port and sshd AllowTcpForwarding policy.',
+      listenerUnverified: 'Server accepted forwarding, but the remote listener could not be verified; stopped tunnel.',
+      listenerToolUnavailable: 'Neither ss nor netstat was found on the remote host. Check PATH and installed utilities.',
+      listenerExecUnavailable: 'Unable to run remote listener check over SSH exec. Check command permissions.',
+      listenerCheckTimedOut: 'Remote listener verification timed out. Please try again.',
+      listenerOutputInvalid: 'Remote listener verification command returned unrecognized output.',
+      listenerPortInUse: 'Remote listen port is already in use by another TCP service. Choose another port.',
+      listenerAddressMismatch: 'Remote listener bound outside 127.0.0.1; stopped tunnel. Check GatewayPorts in sshd_config.',
+      transportLost: 'SSH session disconnected.',
+      cleanupIncomplete: 'SSH resource cleanup has not been confirmed.',
+    },
+    failureFallback: 'Connection failed.',
+    errors: {
+      revisionConflict: 'Configuration was updated elsewhere. Review the latest state and submit again.',
+      credentialMissing: 'A password or key passphrase is required for this connection.',
+      credentialUnavailable: 'System credential store is unavailable.',
+      credentialAccessDenied: 'Access to the system credential store was denied.',
+      credentialDecisionRequired: 'Explicitly choose whether to replace or remove the saved credential when changing identity.',
+      dataDirectoryInUse: 'The data directory is already in use by another TunnelDesk window.',
+      storage: 'Unable to access local storage.',
+      notFound: 'The requested item no longer exists.',
+      appClosing: 'TunnelDesk is shutting down.',
+      connectionActive: 'Disconnect this server before modifying connection settings or credentials.',
+      staleOperation: 'This connection operation has already ended or changed. Please refresh and retry.',
+      hostKeyConfirmationExpired: 'Host key confirmation expired. Please reconnect.',
+      diagnosticBusy: 'A diagnostic check is already running.',
+      cleanupIncomplete: 'Tunnel cleanup is not yet confirmed. Please retry shortly.',
+      validation: 'Invalid input. Check host, ports, or credential length.',
+    },
+    errorFallback: 'Operation failed. Please try again.',
+    cleanup: {
+      localIncomplete: 'Local tunnel resource cleanup has not been confirmed.',
+      remoteUnconfirmed: 'Connection closed, but remote listener release could not be confirmed.',
+    },
+  },
+}

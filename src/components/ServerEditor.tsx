@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { describeError, desktop } from '../api/desktop'
+import { useI18n } from '../i18n'
 import type { CredentialUpdate, ProxyConfig, Server, ServerDraft } from '../types/contracts'
 import { validateDraft } from '../utils/validation'
 import { Dialog } from './Dialog'
@@ -17,6 +18,7 @@ function initialDraft(server: Server | undefined, proxy: ProxyConfig): ServerDra
 }
 
 export function ServerEditor({ server, defaults, active, close, save }: Props) {
+  const { locale, t } = useI18n()
   const [draft, set] = useState(() => initialDraft(server, defaults))
   const [method, setMethod] = useState<'keep' | 'replace' | 'forget'>('keep')
   const [secret, setSecret] = useState('')
@@ -28,60 +30,60 @@ export function ServerEditor({ server, defaults, active, close, save }: Props) {
     event.preventDefault()
     setError(null)
     let input: ServerDraft
-    try { input = validateDraft(draft) } catch (err) { setError((err as Error).message); return }
-    if (method === 'replace' && !secret) { setError('请输入要保存的凭据。'); return }
+    try { input = validateDraft(draft, locale) } catch (err) { setError((err as Error).message); return }
+    if (method === 'replace' && !secret) { setError(t.serverEditor.enterCredentialError); return }
     const update: CredentialUpdate = method === 'replace' ? { kind: 'replace', secret } : { kind: method }
     setBusy(true)
     setSecret('')
-    try { await save(input, update) } catch (err) { setError(describeError(err, '保存失败，请检查输入。')) }
+    try { await save(input, update) } catch (err) { setError(describeError(err, t.serverEditor.saveFailedFallback, locale)) }
     finally { setBusy(false) }
   }
   async function chooseKey() {
     try {
-      const path = await desktop.chooseKey()
+      const path = await desktop.chooseKey(t.serverEditor.chooseKeyTitle)
       if (typeof path === 'string') change('keyPath', path)
-    } catch { setError('无法打开文件选择器。你也可以直接填写私钥路径。') }
+    } catch { setError(t.serverEditor.chooseKeyError) }
   }
-  return <Dialog title={server ? '编辑服务器' : '添加服务器'} close={close} busy={busy}>
+  return <Dialog title={server ? t.serverEditor.editTitle : t.serverEditor.addTitle} close={close} busy={busy}>
     <form onSubmit={submit}>
-      <label>服务器名称<input autoFocus required value={draft.name} onChange={e => change('name', e.target.value)} disabled={busy} /></label>
+      <label>{t.serverEditor.nameLabel}<input autoFocus required value={draft.name} onChange={e => change('name', e.target.value)} disabled={busy} /></label>
       <fieldset disabled={busy || active}>
-        <legend className="sr-only">连接配置</legend>
+        <legend className="sr-only">{t.serverEditor.connectionConfigLegend}</legend>
         <div className="fields address-fields">
-          <label>SSH 地址<input required value={draft.host} onChange={e => change('host', e.target.value)} placeholder="主机名或 IP" /></label>
-          <label>SSH 端口<input required type="number" min="1" max="65535" value={draft.sshPort || ''} onChange={e => change('sshPort', e.target.valueAsNumber)} /></label>
+          <label>{t.serverEditor.sshHost}<input required value={draft.host} onChange={e => change('host', e.target.value)} placeholder={t.serverEditor.sshHostPlaceholder} /></label>
+          <label>{t.serverEditor.sshPort}<input required type="number" min="1" max="65535" value={draft.sshPort || ''} onChange={e => change('sshPort', e.target.valueAsNumber)} /></label>
         </div>
         <div className="fields">
-          <label>用户名<input required value={draft.username} onChange={e => change('username', e.target.value)} /></label>
-          <label>认证方式<select value={draft.authMethod} onChange={e => {
+          <label>{t.serverEditor.username}<input required value={draft.username} onChange={e => change('username', e.target.value)} /></label>
+          <label>{t.serverEditor.authMethod}<select value={draft.authMethod} onChange={e => {
             change('authMethod', e.target.value === 'password' ? 'password' : 'privateKey')
             change('keyPath', null); setSecret(''); setMethod('keep')
-          }}><option value="privateKey">SSH 私钥</option><option value="password">密码</option></select></label>
+          }}><option value="privateKey">{t.connection.authPrivateKey}</option><option value="password">{t.connection.authPassword}</option></select></label>
         </div>
-        {draft.authMethod === 'privateKey' && <label>私钥路径
+        {draft.authMethod === 'privateKey' && <label>{t.serverEditor.privateKeyPath}
           <span className="input-row"><input value={draft.keyPath ?? ''} onChange={e => change('keyPath', e.target.value)} />
-            <button className="secondary" type="button" onClick={() => void chooseKey()}>选择</button></span>
+            <button className="secondary" type="button" onClick={() => void chooseKey()}>{t.common.choose}</button></span>
         </label>}
         <div className="fields">
-          <label>本机代理地址<input required value={draft.proxy.loopbackHost} onChange={e => setProxy({ loopbackHost: e.target.value })} /></label>
-          <label>本机代理端口<input required type="number" min="1" max="65535" value={draft.proxy.port || ''} onChange={e => setProxy({ port: e.target.valueAsNumber })} /></label>
-          <label>代理协议<select value={draft.proxy.protocol} onChange={e => setProxy({ protocol: e.target.value === 'socks5' ? 'socks5' : 'http' })}><option value="http">HTTP</option><option value="socks5">SOCKS5</option></select></label>
-          <label>远端监听端口<input required type="number" min="1024" max="65535" value={draft.remotePort || ''} onChange={e => change('remotePort', e.target.valueAsNumber)} /></label>
+          <label>{t.serverEditor.localProxyHost}<input required value={draft.proxy.loopbackHost} onChange={e => setProxy({ loopbackHost: e.target.value })} /></label>
+          <label>{t.serverEditor.localProxyPort}<input required type="number" min="1" max="65535" value={draft.proxy.port || ''} onChange={e => setProxy({ port: e.target.valueAsNumber })} /></label>
+          <label>{t.serverEditor.proxyProtocol}<select value={draft.proxy.protocol} onChange={e => setProxy({ protocol: e.target.value === 'socks5' ? 'socks5' : 'http' })}><option value="http">HTTP</option><option value="socks5">SOCKS5</option></select></label>
+          <label>{t.serverEditor.remotePort}<input required type="number" min="1024" max="65535" value={draft.remotePort || ''} onChange={e => change('remotePort', e.target.valueAsNumber)} /></label>
         </div>
-        <label className="checkbox"><input type="checkbox" checked={draft.autoReconnect} onChange={e => change('autoReconnect', e.target.checked)} /> 自动重连</label>
-        <label>凭据<select value={method} onChange={e => {
+        <label className="checkbox"><input type="checkbox" checked={draft.autoReconnect} onChange={e => change('autoReconnect', e.target.checked)} /> {t.serverEditor.autoReconnect}</label>
+        <label>{t.serverEditor.credential}<select value={method} onChange={e => {
           setMethod(e.target.value as typeof method); setSecret('')
         }}>
-          <option value="keep">{server?.hasSavedCredential ? '保留已保存凭据' : '不保存凭据'}</option>
-          <option value="replace">{server?.hasSavedCredential ? '替换已保存凭据' : '保存到系统凭据库'}</option>
-          {server?.hasSavedCredential && <option value="forget">移除已保存凭据</option>}
+          <option value="keep">{server?.hasSavedCredential ? t.serverEditor.keepSaved : t.serverEditor.dontSave}</option>
+          <option value="replace">{server?.hasSavedCredential ? t.serverEditor.replaceSaved : t.serverEditor.saveToKeychain}</option>
+          {server?.hasSavedCredential && <option value="forget">{t.serverEditor.forgetSaved}</option>}
         </select></label>
-        {method === 'replace' && <label>{draft.authMethod === 'password' ? 'SSH 密码' : '私钥口令'}
+        {method === 'replace' && <label>{draft.authMethod === 'password' ? t.serverEditor.sshPassword : t.serverEditor.keyPassphrase}
           <input type="password" autoComplete="off" required value={secret} onChange={e => setSecret(e.target.value)} /></label>}
       </fieldset>
-      {active && <p className="muted">连接期间仅可修改名称。</p>}
+      {active && <p className="muted">{t.serverEditor.activeEditNote}</p>}
       {error && <p className="notice error" role="alert">{error}</p>}
-      <footer className="dialog-actions"><button className="secondary" type="button" onClick={close} disabled={busy}>取消</button><button className="primary" disabled={busy}>{busy ? '正在保存…' : '保存服务器'}</button></footer>
+      <footer className="dialog-actions"><button className="secondary" type="button" onClick={close} disabled={busy}>{t.common.cancel}</button><button className="primary" disabled={busy}>{busy ? t.common.saving : t.serverEditor.saveButton}</button></footer>
     </form>
   </Dialog>
 }

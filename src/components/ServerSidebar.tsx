@@ -1,5 +1,6 @@
+import { useI18n } from '../i18n'
 import type { ConnectionSnapshot, Server } from '../types/contracts'
-import { isActive, stateLabel } from '../utils/format'
+import { getStateLabel, isActive } from '../utils/format'
 import { BrandLogo, MoonIcon, PlusIcon, SettingsIcon, SunIcon } from './Icons'
 
 type Props = {
@@ -14,6 +15,7 @@ type Props = {
 }
 
 export function ServerSidebar({ servers, connections, selected, theme, toggleTheme, select, add, settings }: Props) {
+  const { locale, toggleLocale, t } = useI18n()
   const connectedCount = servers.filter(s => connections[s.id]?.state === 'connected').length
   return (
     <aside className="sidebar">
@@ -21,16 +23,16 @@ export function ServerSidebar({ servers, connections, selected, theme, toggleThe
         <span className="brand-mark"><BrandLogo size={17} /></span>
         <span className="brand-text">
           <span className="brand-name">TunnelDesk</span>
-          <span className="brand-version">v0.1</span>
+          <span className="brand-version">v0.2</span>
         </span>
       </div>
       <div className="sidebar-label">
-        <h2>服务器</h2>
-        <span className="sidebar-count" title={connectedCount > 0 ? `已连接 ${connectedCount} 台` : undefined}>
+        <h2>{t.sidebar.servers}</h2>
+        <span className="sidebar-count" title={connectedCount > 0 ? t.sidebar.connectedCount(connectedCount) : undefined}>
           {connectedCount > 0 ? `${connectedCount}/${servers.length}` : servers.length}
         </span>
       </div>
-      <nav className="server-list" aria-label="服务器列表">
+      <nav className="server-list" aria-label={t.sidebar.serverListAria}>
         {servers.map(server => {
           const snapshot = connections[server.id]
           return (
@@ -39,7 +41,7 @@ export function ServerSidebar({ servers, connections, selected, theme, toggleThe
               key={server.id}
               aria-current={selected === server.id ? 'true' : undefined}
               onClick={() => select(server.id)}
-              title={snapshot ? stateLabel[snapshot.state] : undefined}
+              title={snapshot ? getStateLabel(snapshot.state, locale) : undefined}
             >
               <span className={'dot ' + (snapshot?.state === 'connected' ? 'green' : isActive(snapshot) ? 'amber' : '')} />
               <span className="server-item-meta">
@@ -53,19 +55,28 @@ export function ServerSidebar({ servers, connections, selected, theme, toggleThe
       <div className="sidebar-footer">
         <button className="secondary add-button" onClick={add}>
           <PlusIcon size={15} />
-          添加服务器
+          {t.sidebar.addServer}
         </button>
         <div className="sidebar-utilities">
           <button className="text-button sidebar-settings" onClick={settings}>
             <SettingsIcon size={15} />
-            偏好设置
+            {t.sidebar.settings}
+          </button>
+          <button
+            className="text-button locale-toggle"
+            type="button"
+            onClick={toggleLocale}
+            title={t.sidebar.switchLanguage}
+            aria-label={t.sidebar.switchLanguage}
+          >
+            {t.sidebar.localeBadge}
           </button>
           <button
             className="text-button theme-toggle"
             type="button"
             onClick={toggleTheme}
-            title={theme === 'dark' ? '切换到浅色主题' : '切换到深色主题'}
-            aria-label={theme === 'dark' ? '切换到浅色主题' : '切换到深色主题'}
+            title={theme === 'dark' ? t.sidebar.switchToLight : t.sidebar.switchToDark}
+            aria-label={theme === 'dark' ? t.sidebar.switchToLight : t.sidebar.switchToDark}
           >
             {theme === 'dark' ? <SunIcon size={15} /> : <MoonIcon size={15} />}
           </button>
