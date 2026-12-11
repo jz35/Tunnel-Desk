@@ -7,12 +7,13 @@
 **通过 SSH 反向隧道，将本机代理安全分享给远端 Linux 服务器 —— 服务端零安装、零侵入。**
 
 [![Release](https://img.shields.io/github/v/release/jz35/Tunnel-Desk?style=flat-square&color=20586b&label=Release)](https://github.com/jz35/Tunnel-Desk/releases/latest)
-[![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows-172f42?style=flat-square)](https://github.com/jz35/Tunnel-Desk/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
+[![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux-172f42?style=flat-square)](https://github.com/jz35/Tunnel-Desk/releases)
 [![Tauri](https://img.shields.io/badge/Tauri-2.x-24C8DB?style=flat-square&logo=tauri&logoColor=white)](https://tauri.app/)
 [![Rust](https://img.shields.io/badge/Rust-2024-000000?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![React](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black)](https://react.dev/)
 
-[English](README.md) | **简体中文**
+[English](README.md) | **简体中文** · [**在线交互演示 (Live Demo)**](https://jz35.github.io/Tunnel-Desk/)
 
 <br />
 
@@ -52,12 +53,12 @@ flowchart LR
 | :--- | :--- |
 | **多服务器并发管理** | 同时管理多台 Linux 服务器，每台服务器拥有独立的连接状态机、实时连接时长计时，支持一键**断开全部**。 |
 | **HTTP / SOCKS5 代理** | 显式选择本机 `HTTP` 或 `SOCKS5` 回环代理（支持 `127.0.0.1`、`::1`、`localhost`），自定义远端监听端口（`1024–65535`）。 |
-| **SSH 认证与系统钥匙串** | 支持 SSH 私钥（含加密私钥口令）与密码登录。保存的密码/口令严格存入 **macOS 钥匙串（Keychain）** 或 **Windows 凭据管理器**，绝不明文落盘，且不复制用户私钥文件。 |
+| **SSH 认证与系统钥匙串** | 支持 SSH 私钥（含加密私钥口令）与密码登录。保存的密码/口令严格存入 **macOS 钥匙串（Keychain）**、**Windows 凭据管理器** 或 **Linux Secret Service**，绝不明文落盘，且不复制用户私钥文件。 |
 | **主机指纹校验（TOFU）** | 首次连接弹窗展示 SHA-256 指纹供人工核对，后续自动比对已信任记录；若服务器指纹异常变更立即阻断连接，防止中间人攻击。 |
 | **一键生成代理命令** | 自动生成适配 `Bash` / `Zsh` 的环境变量脚本，一键复制**启用代理**、**curl 测试**与**清理变量**命令，不污染远端 shell 配置文件。 |
 | **端到端链路诊断** | 既可单独检测**本机代理**（TCP 连通性 + HTTPS 请求），也可在隧道建立后发起**远端完整链路诊断**，直观反馈 HTTP 状态码与耗时。 |
 | **自动重连与优雅退出** | 网络瞬断时按退避策略自动重连；手动断开或退出应用时自动取消活跃任务、关闭会话并释放远端监听端口。 |
-| **托盘驻留与本地存储** | 支持关闭窗口最小化到系统托盘保持后台转发；服务器配置与主机信任记录持久化于本地 SQLite，并具备乐观锁版本校验。 |
+| **中英双语与托盘驻留** | 内置 `简体中文` / `English` 双语界面（跟随系统自动适配并支持一键切换）；支持最小化到系统托盘后台转发，本地 SQLite 具备乐观锁版本校验。 |
 
 ---
 
@@ -100,14 +101,16 @@ flowchart LR
 
 ## 快速上手
 
-### 1. 下载安装（macOS）
+### 1. 下载安装
 
-1. 前往 [**GitHub Releases**](https://github.com/jz35/Tunnel-Desk/releases/latest) 下载最新的 `.dmg` 安装包。
-2. 打开 `.dmg`，将 **TunnelDesk.app** 拖入 **应用程序（Applications）** 文件夹。
-3. 由于开源构建未经过 Apple 公证，首次打开若 macOS 提示“无法验证开发者”，可右键点击应用选择 **打开**，或在终端执行一次：
-   ```bash
-   xattr -cr /Applications/TunnelDesk.app
-   ```
+前往 [**GitHub Releases**](https://github.com/jz35/Tunnel-Desk/releases/latest) 下载对应平台安装包：
+
+- **macOS（Universal）**：打开 `.dmg`，将 **TunnelDesk.app** 拖入 **应用程序（Applications）**。若首次打开提示“无法验证开发者”（开源未公证构建），右键点击选择 **打开** 或在终端执行一次：
+  ```bash
+  xattr -cr /Applications/TunnelDesk.app
+  ```
+- **Windows（x64）**：运行 NSIS `.exe` / `.msi` 安装包，或解压便携版 `TunnelDesk-windows-x64-portable.zip` 直接运行。
+- **Linux（x64）**：安装 `.deb`（`sudo apt install ./TunnelDesk_*.deb`）或赋予 `.AppImage` 可执行权限后运行。
 
 ### 2. 建立隧道并使用
 
@@ -131,7 +134,7 @@ flowchart LR
 ## 安全设计
 
 - **严格限制回环地址**：本机代理仅允许 loopback 地址（`127.0.0.1`、`::1`、`localhost`）；远端固定向 `sshd` 申请绑定 `127.0.0.1:<端口>`，并在转发建立后检测服务端 `GatewayPorts` 策略，若检测到暴露至 `0.0.0.0` 或 `::` 会主动中止。
-- **系统原生凭据管理**：密码与私钥口令存储于 **macOS Keychain**（`apple-native-keyring-store`）或 **Windows Credential Manager**（`windows-native-keyring-store`），数据库中仅保存不透明引用，内存中的敏感数据使用 `zeroize` 自动清零。
+- **系统原生凭据管理**：密码与私钥口令存储于 **macOS Keychain**（`apple-native-keyring-store`）、**Windows Credential Manager**（`windows-native-keyring-store`）或 **Linux Secret Service**（`dbus-secret-service-keyring-store`），数据库中仅保存不透明引用，内存中的敏感数据使用 `zeroize` 自动清零。
 - **先验指纹、后传凭据**：在主机公钥未通过本地信任库校验或用户显式确认前，绝不向远端发送任何登录凭据。
 - **远端零残留**：不修改远端 `.bashrc` / `.zshrc`，不在服务器安装任何常驻程序。
 
@@ -145,6 +148,7 @@ flowchart LR
 - **Rust** 工具链（`rustc` / `cargo`，Edition 2024）
 - **macOS**：Xcode Command Line Tools（`xcode-select --install`）
 - **Windows**：Visual Studio Build Tools（C++ 桌面开发）与 WebView2
+- **Linux（Debian / Ubuntu）**：`libwebkit2gtk-4.1-dev`、`libayatana-appindicator3-dev`、`librsvg2-dev`、`libdbus-1-dev`、`libssl-dev`、`build-essential`
 
 ### 开发与打包命令
 
@@ -182,8 +186,17 @@ macOS 构建产物位于：
 | **后端运行时** | Rust（Edition 2024）+ [Tokio](https://tokio.rs/) 异步引擎 |
 | **SSH 引擎** | [`russh`](https://github.com/Eugeny/russh)（纯 Rust SSH 客户端与反向端口转发） |
 | **本地存储** | SQLite（[`rusqlite`](https://github.com/rusqlite/rusqlite) 内置编译，独立阻塞工作线程） |
-| **凭据存储** | `keyring-core` + `apple-native-keyring-store` / `windows-native-keyring-store` |
+| **凭据存储** | `keyring-core` + `apple-native-keyring-store` / `windows-native-keyring-store` / `dbus-secret-service-keyring-store` |
 | **测试框架** | Vitest + React Testing Library + Rust 集成测试套件 |
+
+---
+
+## 参与贡献、安全与开源协议
+
+- [参与贡献指南 (CONTRIBUTING)](CONTRIBUTING.md)
+- [安全策略 (SECURITY)](SECURITY.md)
+- [更新日志 (CHANGELOG)](CHANGELOG.md)
+- [MIT 开源协议 (LICENSE)](LICENSE)
 
 ---
 

@@ -1,0 +1,26 @@
+# Changelog
+
+All notable changes to **TunnelDesk** will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.2.0] - 2026-12-11
+
+### Added
+- Open-source repository standards: `LICENSE` (MIT), `SECURITY.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, GitHub Issue/PR templates, and automated GitHub Pages deployment for `demo/`.
+- Full desktop UI and native system tray internationalization (`zh-CN` / `en-US`) with automatic system language detection, sidebar quick toggle, and persistent preference in Settings.
+- Linux native credential store support via Freedesktop Secret Service (`dbus-secret-service-keyring-store` with `crypto-rust`), plus graceful tray fallback when a status notifier daemon is unavailable.
+- Cross-platform CI (`ubuntu-22.04`, `macos-latest`, `windows-latest`) and unified release workflow producing macOS universal `.dmg`, Windows NSIS/MSI/portable `.zip`, Linux `.AppImage`/`.deb`, and `SHA256SUMS.txt`.
+- Ready-to-publish Homebrew Cask (`packaging/homebrew/tunneldesk.rb`), Scoop manifest (`packaging/scoop/tunneldesk.json`), and maintainer guide (`docs/release-and-packaging.md`).
+
+## [0.1.0] - 2026-12-09
+
+### Added
+- Initial Tauri 2 + React 19 + Rust (`russh` + Tokio) desktop release for macOS and Windows.
+- Multi-server SSH reverse tunnel management (`127.0.0.1` loopback-only binding and `GatewayPorts` check).
+- Explicit HTTP / SOCKS5 local proxy configuration and end-to-end local & remote diagnostics.
+- TOFU SHA-256 host key verification, native OS credential storage (macOS Keychain & Windows Credential Manager), and `zeroize` secret cleanup.
+- One-click Bash/Zsh proxy command snippets, auto-reconnect backoff, SQLite storage with optimistic locking, and close-to-tray lifecycle.

@@ -11,6 +11,7 @@ import { ProxyCommandsDialog } from './components/ProxyCommandsDialog'
 import { ServerEditor } from './components/ServerEditor'
 import { ServerSidebar } from './components/ServerSidebar'
 import { SettingsDialog } from './components/SettingsDialog'
+import { useI18n } from './i18n'
 import { useDesktopEvents } from './state/useDesktopEvents'
 import type { Mutation, Server } from './types/contracts'
 import { cleanupText, isActive } from './utils/format'
@@ -29,6 +30,7 @@ type Notice = { text: string; error?: boolean }
 type Modal = { kind: Panel; serverId?: string }
 
 export function App() {
+  const { locale, t } = useI18n()
   const { store, dispatch, startupError, shutdown, refresh, restart } = useDesktopEvents()
   const [selected, setSelected] = useState<string>()
   const [modal, setModal] = useState<Modal | null>(null)
@@ -61,14 +63,14 @@ export function App() {
   function show(kind: Panel) { setModal({ kind, serverId: server?.id }) }
   function close() { setModal(null) }
   function cleanupNotice(result: Mutation<unknown>, text: string) {
-    setNotice({ text: result.cleanupPending ? text + ' 系统凭据清理待处理。' : text, error: result.cleanupPending })
+    setNotice({ text: result.cleanupPending ? text + t.topbar.cleanupPendingSuffix : text, error: result.cleanupPending })
   }
   async function refreshAfterMutation() {
-    try { await refresh() } catch { setNotice({ text: '操作已保存，但界面刷新失败。请重试同步。', error: true }) }
+    try { await refresh() } catch { setNotice({ text: t.topbar.refreshAfterSaveFailed, error: true }) }
   }
   async function run(action: () => Promise<void>) {
     setBusy(true); setNotice(null)
-    try { await action() } catch (err) { setNotice({ text: describeError(err), error: true }) }
+    try { await action() } catch (err) { setNotice({ text: describeError(err, undefined, locale), error: true }) }
     finally { setBusy(false) }
   }
   async function connect(target: Server, secret?: string) {
@@ -79,10 +81,10 @@ export function App() {
 
   if (!store.catalog || shutdown !== 'running') return <main className="boot">
     <div className="brand-mark"><BrandLogo size={20} /></div><h1>TunnelDesk</h1>
-    {shutdown === 'closing' ? <p role="status">正在关闭隧道和本地数据…</p>
-      : shutdown === 'failed' ? <p className="notice error" role="alert">部分资源仍在清理。请稍后再次从托盘退出。</p>
-      : startupError ? <><p className="notice error" role="alert">{startupError}</p><button className="secondary" onClick={restart}>重试</button></>
-      : <p role="status">正在加载服务器…</p>}
+    {shutdown === 'closing' ? <p role="status">{t.boot.closing}</p>
+      : shutdown === 'failed' ? <p className="notice error" role="alert">{t.boot.shutdownFailed}</p>
+      : startupError ? <><p className="notice error" role="alert">{startupError}</p><button className="secondary" onClick={restart}>{t.common.retry}</button></>
+      : <p role="status">{t.boot.loading}</p>}
   </main>
   const { settings, startup } = store.catalog
   const anyActive = Object.values(store.connections).some(isActive)
@@ -90,29 +92,30 @@ export function App() {
     <ServerSidebar servers={servers} connections={store.connections} selected={server?.id} theme={theme} toggleTheme={toggleTheme} select={setSelected} add={() => show('add')} settings={() => show('settings')} />
     <main className="main">
       <div className="topbar">
-        <span className="topbar-title">SSH 反向转发 <span className="topbar-badge">Reverse Tunnel</span></span>
+        <span className="topbar-title">{t.topbar.title} <span className="topbar-badge">{t.topbar.badge}</span></span>
         {anyActive && <button className="secondary danger-text" disabled={busy} onClick={() => void run(async () => {
           const reports = await desktop.disconnectAll()
           const issues = reports.flatMap(({ serverId, error, report }) => {
-            const reason = error ? describeError(error) : cleanupText(report)
-            return reason ? [(servers.find(item => item.id === serverId)?.name ?? '服务器') + '：' + reason] : []
+            const reason = error ? describeError(error, undefined, locale) : cleanupText(report, locale)
+            const name = servers.find(item => item.id === serverId)?.name ?? t.topbar.serverFallback
+            return reason ? [locale === 'zh-CN' ? `${name}：${reason}` : `${name}: ${reason}`] : []
           })
-          setNotice({ text: issues.length ? issues.join(' ') : '已断开全部连接。', error: Boolean(issues.length) })
-        })}><PowerIcon size={14} />断开全部</button>}
+          setNotice({ text: issues.length ? issues.join(' ') : t.topbar.disconnectedAll, error: Boolean(issues.length) })
+        })}><PowerIcon size={14} />{t.topbar.disconnectAll}</button>}
       </div>
-      {startupError && <div className="notice error" role="alert">{startupError} <button className="text-button" onClick={restart}>重新同步</button></div>}
+      {startupError && <div className="notice error" role="alert">{startupError} <button className="text-button" onClick={restart}>{t.common.resync}</button></div>}
       {(startup.credentialError || startup.pendingCleanupCount > 0) && <p className="notice" role="status">
-        {startup.credentialError ? '系统凭据库不可用。' : ''}{startup.pendingCleanupCount > 0 ? '有 ' + startup.pendingCleanupCount + ' 条凭据等待清理。' : ''}
+        {startup.credentialError ? t.topbar.credentialUnavailable : ''}{startup.pendingCleanupCount > 0 ? t.topbar.pendingCleanup(startup.pendingCleanupCount) : ''}
       </p>}
       {notice && <div className={'notice ' + (notice.error ? 'error' : '')} role={notice.error ? 'alert' : 'status'}><span>{notice.text}</span>
-        <button className="icon-button" onClick={() => setNotice(null)} aria-label="关闭提示"><CloseIcon size={15} /></button></div>}
+        <button className="icon-button" onClick={() => setNotice(null)} aria-label={t.topbar.closeNotice}><CloseIcon size={15} /></button></div>}
       {server ? <>
         <ConnectionPanel key={server.id} server={server} snapshot={snapshot} busy={busy}
           connect={() => void run(() => connect(server))}
           disconnect={() => void run(async () => {
             if (!snapshot?.operationId) return
             const report = await desktop.disconnect(server.id, snapshot.operationId)
-            const warning = cleanupText(report)
+            const warning = cleanupText(report, locale)
             if (warning) setNotice({ text: warning, error: true })
           })}
           edit={() => show('edit')} remove={() => show('delete')} forget={() => show('forget')}
@@ -123,9 +126,9 @@ export function App() {
             setHiddenRuns(new Set([...hiddenRuns, ...diagnostics.map(run => run.runId)].slice(-128)))
           }} />
       </> : <section className="empty">
-        <span className="empty-symbol"><BrandLogo size={24} /></span><h1>添加第一台服务器</h1>
-        <p>通过 SSH 反向隧道，将远端服务器的代理请求安全转发到这台电脑。</p>
-        <button className="primary" onClick={() => show('add')}><PlusIcon size={15} />添加服务器</button>
+        <span className="empty-symbol"><BrandLogo size={24} /></span><h1>{t.empty.title}</h1>
+        <p>{t.empty.description}</p>
+        <button className="primary" onClick={() => show('add')}><PlusIcon size={15} />{t.empty.addServer}</button>
       </section>}
     </main>
     <>
@@ -134,37 +137,36 @@ export function App() {
           server={modal.kind === 'edit' ? modalServer : undefined} close={close} save={async (draft, update) => {
             try {
               const saved = await desktop.save(draft, update, modal.kind === 'edit' ? modalServer : undefined)
-              setSelected(saved.value.id); close(); cleanupNotice(saved, '服务器配置已保存。')
+              setSelected(saved.value.id); close(); cleanupNotice(saved, t.serverEditor.savedNotice)
               await refreshAfterMutation()
             } catch (err) { if (errorCode(err) === 'revisionConflict') await refreshAfterMutation(); throw err }
           }} />}
         {modal?.kind === 'credential' && modalServer && <CredentialDialog server={modalServer} close={close} submit={async (secret, remember) => {
           if (remember) {
             const saved = await desktop.save({ ...modalServer }, { kind: 'replace', secret }, modalServer)
-            if (saved.cleanupPending) cleanupNotice(saved, '凭据已保存。')
+            if (saved.cleanupPending) cleanupNotice(saved, t.credentialDialog.savedNotice)
             await refreshAfterMutation()
           }
           await connect(modalServer, remember ? undefined : secret)
           close()
         }} />}
         {(modal?.kind === 'delete' || modal?.kind === 'forget') && modalServer && <Dialog
-          title={modal.kind === 'delete' ? '删除服务器' : '移除已保存凭据'} close={close} busy={busy}>
-          <p>{modal.kind === 'delete' ? '将删除「' + modalServer.name + '」的配置和已保存凭据，并先断开该服务器的活动隧道。'
-            : '下次连接「' + modalServer.name + '」时，可能需要重新输入凭据。'}</p>
+          title={modal.kind === 'delete' ? t.confirmDialog.deleteTitle : t.confirmDialog.forgetTitle} close={close} busy={busy}>
+          <p>{modal.kind === 'delete' ? t.confirmDialog.deleteMessage(modalServer.name) : t.confirmDialog.forgetMessage(modalServer.name)}</p>
           {notice?.error && <p className="notice error" role="alert">{notice.text}</p>}
-          <footer className="dialog-actions"><button className="secondary" onClick={close} disabled={busy}>取消</button>
+          <footer className="dialog-actions"><button className="secondary" onClick={close} disabled={busy}>{t.common.cancel}</button>
             <button className="danger" disabled={busy} onClick={() => void run(async () => {
               try {
                 if (modal.kind === 'delete') {
                   const result = await desktop.delete(modalServer)
-                  cleanupNotice(result, cleanupText(result.value) ?? '已删除服务器。')
-                } else cleanupNotice(await desktop.forget(modalServer), '已移除保存的凭据。')
+                  cleanupNotice(result, cleanupText(result.value, locale) ?? t.confirmDialog.deletedNotice)
+                } else cleanupNotice(await desktop.forget(modalServer), t.confirmDialog.forgottenNotice)
                 close(); await refreshAfterMutation()
               } catch (err) {
                 if (errorCode(err) === 'revisionConflict') await refreshAfterMutation()
                 throw err
               }
-            })}>确认{modal.kind === 'delete' ? '删除' : '移除'}</button>
+            })}>{modal.kind === 'delete' ? t.confirmDialog.confirmDelete : t.confirmDialog.confirmForget}</button>
           </footer>
         </Dialog>}
         {(modal?.kind === 'local' || modal?.kind === 'remote') && modalServer && <DiagnosticsDialog
@@ -174,7 +176,7 @@ export function App() {
           diagnostics={store.diagnostics} close={close} apply={value => dispatch({ type: 'diagnostic', value })} />}
         {modal?.kind === 'commands' && modalServer && <ProxyCommandsDialog serverId={modalServer.id} close={close} />}
         {modal?.kind === 'settings' && <SettingsDialog current={settings} close={close} save={async draft => {
-          try { await desktop.saveSettings(draft); close(); setNotice({ text: '偏好已保存。' }); await refreshAfterMutation() }
+          try { await desktop.saveSettings(draft); close(); setNotice({ text: t.settings.savedNotice }); await refreshAfterMutation() }
           catch (err) { if (errorCode(err) === 'revisionConflict') await refreshAfterMutation(); throw err }
         }} />}
     </>

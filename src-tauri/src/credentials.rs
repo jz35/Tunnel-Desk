@@ -28,7 +28,7 @@ pub enum CredentialNamespace {
 }
 
 pub fn native_store(namespace: CredentialNamespace) -> AppResult<Box<dyn CredentialStore>> {
-    #[cfg(any(windows, target_os = "macos"))]
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     let service = match namespace {
         CredentialNamespace::Application => "TunnelDesk",
         CredentialNamespace::Probe => "TunnelDesk.P1.Test",
@@ -48,23 +48,30 @@ pub fn native_store(namespace: CredentialNamespace) -> AppResult<Box<dyn Credent
             service,
         }))
     }
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(target_os = "linux")]
+    {
+        Ok(Box::new(KeyringCredentialStore {
+            store: dbus_secret_service_keyring_store::Store::new().map_err(keyring_error)?,
+            service,
+        }))
+    }
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     {
         let _ = namespace;
         Err(AppError::new(
             ErrorCode::PlatformUnsupported,
-            "Native credential storage is supported on Windows and macOS",
+            "Native credential storage is supported on Windows, macOS, and Linux",
         ))
     }
 }
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 struct KeyringCredentialStore {
     store: Arc<keyring_core::CredentialStore>,
     service: &'static str,
 }
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 impl KeyringCredentialStore {
     fn entry(&self, reference: Uuid) -> AppResult<keyring_core::Entry> {
         keyring_core::Entry::new_in_store(&self.store, self.service, &reference.to_string())
@@ -72,7 +79,7 @@ impl KeyringCredentialStore {
     }
 }
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 impl CredentialStore for KeyringCredentialStore {
     fn put(&mut self, reference: Uuid, secret: &SecretString) -> AppResult<()> {
         #[cfg(windows)]
@@ -107,7 +114,7 @@ impl CredentialStore for KeyringCredentialStore {
     }
 }
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 fn keyring_error(error: keyring_core::Error) -> AppError {
     match error {
         keyring_core::Error::NoEntry => missing_credential(),
