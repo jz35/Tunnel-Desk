@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::{
     Authentication,
-    auth::authenticate,
+    auth::{AgentUnavailableError, authenticate},
     forwarding::{Forwarding, TrafficCounters},
     handler::{HostKeyVerifier, PinnedHandler, Trust},
     remote_exec::{ListenerBindings, ListenerCheck, ListenerCheckError, RemoteProbe, run_probe},
@@ -204,10 +204,21 @@ impl SshSession {
             _ = self.stop.cancelled() => Err(cancelled()),
             result = timeout(NETWORK_TIMEOUT, authenticate(&mut self.handle, username, auth)) => {
                 result.map_err(|_| ssh_timeout())?.map_err(|error| {
-                    if matches!(error.downcast_ref::<russh::Error>(), Some(russh::Error::Disconnect | russh::Error::SendError)) {
+                    if matches!(
+                        error.downcast_ref::<russh::Error>(),
+                        Some(russh::Error::Disconnect | russh::Error::SendError)
+                    ) {
                         network_error()
+                    } else if error.downcast_ref::<AgentUnavailableError>().is_some() {
+                        AppError::new(
+                            ErrorCode::AgentUnavailable,
+                            "The system SSH agent is unavailable or has no keys loaded",
+                        )
                     } else {
-                        AppError::new(ErrorCode::SshAuthentication, "SSH authentication failed. Check the credentials and supported methods.")
+                        AppError::new(
+                            ErrorCode::SshAuthentication,
+                            "SSH authentication failed. Check the credentials and supported methods.",
+                        )
                     }
                 })
             }

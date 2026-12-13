@@ -11,10 +11,11 @@ type Props = {
   toggleTheme: () => void
   select: (id: string) => void
   add: () => void
+  importConfig: () => void
   settings: () => void
 }
 
-export function ServerSidebar({ servers, connections, selected, theme, toggleTheme, select, add, settings }: Props) {
+export function ServerSidebar({ servers, connections, selected, theme, toggleTheme, select, add, importConfig, settings }: Props) {
   const { locale, toggleLocale, t } = useI18n()
   const connectedCount = servers.filter(s => connections[s.id]?.state === 'connected').length
   return (
@@ -56,6 +57,9 @@ export function ServerSidebar({ servers, connections, selected, theme, toggleThe
         <button className="secondary add-button" onClick={add}>
           <PlusIcon size={15} />
           {t.sidebar.addServer}
+        </button>
+        <button className="text-button import-button" onClick={importConfig}>
+          {t.sidebar.importSshConfig}
         </button>
         <div className="sidebar-utilities">
           <button className="text-button sidebar-settings" onClick={settings}>

@@ -33,8 +33,11 @@ export function ServerEditor({ server, defaults, active, close, save }: Props) {
     setError(null)
     let input: ServerDraft
     try { input = validateDraft(draft, locale) } catch (err) { setError((err as Error).message); return }
-    if (method === 'replace' && !secret) { setError(t.serverEditor.enterCredentialError); return }
-    const update: CredentialUpdate = method === 'replace' ? { kind: 'replace', secret } : { kind: method }
+    const effectiveMethod = input.authMethod === 'agent'
+      ? (server?.hasSavedCredential ? 'forget' : 'keep')
+      : method
+    if (effectiveMethod === 'replace' && !secret) { setError(t.serverEditor.enterCredentialError); return }
+    const update: CredentialUpdate = effectiveMethod === 'replace' ? { kind: 'replace', secret } : { kind: effectiveMethod }
     setBusy(true)
     setSecret('')
     try { await save(input, update) } catch (err) { setError(describeError(err, t.serverEditor.saveFailedFallback, locale)) }
@@ -64,14 +67,17 @@ export function ServerEditor({ server, defaults, active, close, save }: Props) {
         <div className="fields">
           <label>{t.serverEditor.username}<input required value={draft.username} onChange={e => change('username', e.target.value)} /></label>
           <label>{t.serverEditor.authMethod}<select value={draft.authMethod} onChange={e => {
-            change('authMethod', e.target.value === 'password' ? 'password' : 'privateKey')
-            change('keyPath', null); setSecret(''); setMethod('keep')
-          }}><option value="privateKey">{t.connection.authPrivateKey}</option><option value="password">{t.connection.authPassword}</option></select></label>
+            const next = e.target.value === 'password' ? 'password' : e.target.value === 'agent' ? 'agent' : 'privateKey'
+            change('authMethod', next)
+            change('keyPath', null); setSecret('')
+            setMethod(next === 'agent' && server?.hasSavedCredential ? 'forget' : 'keep')
+          }}><option value="privateKey">{t.connection.authPrivateKey}</option><option value="agent">{t.connection.authAgent}</option><option value="password">{t.connection.authPassword}</option></select></label>
         </div>
         {draft.authMethod === 'privateKey' && <label>{t.serverEditor.privateKeyPath}
           <span className="input-row"><input value={draft.keyPath ?? ''} onChange={e => change('keyPath', e.target.value)} />
             <button className="secondary" type="button" onClick={() => void chooseKey()}>{t.common.choose}</button></span>
         </label>}
+        {draft.authMethod === 'agent' && <p className="field-hint">{t.serverEditor.agentHint}</p>}
         <div className="fields">
           <label>{t.serverEditor.localProxyHost}<input required value={draft.proxy.loopbackHost} onChange={e => setProxy({ loopbackHost: e.target.value })} /></label>
           <label>{t.serverEditor.localProxyPort}<input required type="number" min="1" max="65535" value={draft.proxy.port || ''} onChange={e => setProxy({ port: e.target.valueAsNumber })} /></label>
@@ -97,15 +103,17 @@ export function ServerEditor({ server, defaults, active, close, save }: Props) {
           </div>}
         </div>
         <label className="checkbox"><input type="checkbox" checked={draft.autoReconnect} onChange={e => change('autoReconnect', e.target.checked)} /> {t.serverEditor.autoReconnect}</label>
-        <label>{t.serverEditor.credential}<select value={method} onChange={e => {
-          setMethod(e.target.value as typeof method); setSecret('')
-        }}>
-          <option value="keep">{server?.hasSavedCredential ? t.serverEditor.keepSaved : t.serverEditor.dontSave}</option>
-          <option value="replace">{server?.hasSavedCredential ? t.serverEditor.replaceSaved : t.serverEditor.saveToKeychain}</option>
-          {server?.hasSavedCredential && <option value="forget">{t.serverEditor.forgetSaved}</option>}
-        </select></label>
-        {method === 'replace' && <label>{draft.authMethod === 'password' ? t.serverEditor.sshPassword : t.serverEditor.keyPassphrase}
-          <input type="password" autoComplete="off" required value={secret} onChange={e => setSecret(e.target.value)} /></label>}
+        {draft.authMethod !== 'agent' && <>
+          <label>{t.serverEditor.credential}<select value={method} onChange={e => {
+            setMethod(e.target.value as typeof method); setSecret('')
+          }}>
+            <option value="keep">{server?.hasSavedCredential ? t.serverEditor.keepSaved : t.serverEditor.dontSave}</option>
+            <option value="replace">{server?.hasSavedCredential ? t.serverEditor.replaceSaved : t.serverEditor.saveToKeychain}</option>
+            {server?.hasSavedCredential && <option value="forget">{t.serverEditor.forgetSaved}</option>}
+          </select></label>
+          {method === 'replace' && <label>{draft.authMethod === 'password' ? t.serverEditor.sshPassword : t.serverEditor.keyPassphrase}
+            <input type="password" autoComplete="off" required value={secret} onChange={e => setSecret(e.target.value)} /></label>}
+        </>}
       </fieldset>
       {active && <p className="muted">{t.serverEditor.activeEditNote}</p>}
       {error && <p className="notice error" role="alert">{error}</p>}

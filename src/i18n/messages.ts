@@ -45,6 +45,7 @@ export interface Messages {
     connectedCount: (count: number) => string
     serverListAria: string
     addServer: string
+    importSshConfig: string
     settings: string
     switchToLight: string
     switchToDark: string
@@ -55,6 +56,7 @@ export interface Messages {
     title: string
     description: string
     addServer: string
+    importSshConfig: string
   }
   connection: {
     routeAria: string
@@ -78,6 +80,7 @@ export interface Messages {
     authMethod: string
     authPrivateKey: string
     authPassword: string
+    authAgent: string
     autoReconnect: string
     duration: string
     durationSeconds: (seconds: number) => string
@@ -126,6 +129,7 @@ export interface Messages {
     activeEditNote: string
     saveButton: string
     enterCredentialError: string
+    agentHint: string
     saveFailedFallback: string
     chooseKeyError: string
     chooseKeyTitle: string
@@ -225,6 +229,30 @@ export interface Messages {
     saveFailedFallback: string
     savedNotice: string
   }
+  sshImport: {
+    title: string
+    description: string
+    customPath: string
+    customPathPlaceholder: string
+    rescan: string
+    scanning: string
+    empty: string
+    alreadyAdded: string
+    jumpBadge: (jump: string) => string
+    fallbackUsername: string
+    fallbackUsernamePlaceholder: string
+    useAgentFallback: string
+    startingRemotePort: string
+    selectAll: string
+    clearSelection: string
+    importSelected: (count: number) => string
+    importing: string
+    missingUsernameError: (alias: string) => string
+    portRangeError: string
+    importedNotice: (count: number) => string
+    partialError: (succeeded: number, failed: number, firstError: string) => string
+    scanFailedFallback: string
+  }
   validation: {
     missingServerFields: string
     missingKeyPath: string
@@ -296,6 +324,7 @@ export const messages: Record<Locale, Messages> = {
       connectedCount: count => `已连接 ${count} 台`,
       serverListAria: '服务器列表',
       addServer: '添加服务器',
+      importSshConfig: '导入 SSH 配置',
       settings: '偏好设置',
       switchToLight: '切换到浅色主题',
       switchToDark: '切换到深色主题',
@@ -306,6 +335,7 @@ export const messages: Record<Locale, Messages> = {
       title: '添加第一台服务器',
       description: '通过 SSH 反向隧道，将远端服务器的代理请求安全转发到这台电脑。',
       addServer: '添加服务器',
+      importSshConfig: '从 ~/.ssh/config 导入',
     },
     connection: {
       routeAria: '隧道路径',
@@ -329,6 +359,7 @@ export const messages: Record<Locale, Messages> = {
       authMethod: '认证方式',
       authPrivateKey: 'SSH 私钥',
       authPassword: '密码',
+      authAgent: '系统 SSH Agent',
       autoReconnect: '自动重连',
       duration: '连接时长',
       durationSeconds: seconds => `${seconds} 秒`,
@@ -377,6 +408,7 @@ export const messages: Record<Locale, Messages> = {
       activeEditNote: '连接期间仅可修改名称。',
       saveButton: '保存服务器',
       enterCredentialError: '请输入要保存的凭据。',
+      agentHint: '将通过本机 SSH_AUTH_SOCK（macOS/Linux）或 OpenSSH Agent（Windows）免密认证。',
       saveFailedFallback: '保存失败，请检查输入。',
       chooseKeyError: '无法打开文件选择器。你也可以直接填写私钥路径。',
       chooseKeyTitle: '选择 SSH 私钥',
@@ -480,6 +512,30 @@ export const messages: Record<Locale, Messages> = {
       saveFailedFallback: '保存偏好失败。',
       savedNotice: '偏好已保存。',
     },
+    sshImport: {
+      title: '从 ~/.ssh/config 导入',
+      description: '扫描本机 OpenSSH 配置（支持 Include 与 Host * 默认值），勾选后批量创建服务器配置。',
+      customPath: '配置文件路径（留空则读取默认 ~/.ssh/config）',
+      customPathPlaceholder: '默认 ~/.ssh/config',
+      rescan: '重新扫描',
+      scanning: '扫描中…',
+      empty: '未在指定配置中发现可导入的 SSH 主机条目。',
+      alreadyAdded: '已存在',
+      jumpBadge: jump => `跳板机: ${jump}`,
+      fallbackUsername: '默认用户名（配置缺少 User 时使用）',
+      fallbackUsernamePlaceholder: '例如 ubuntu / root',
+      useAgentFallback: '未指定 IdentityFile 时使用系统 SSH Agent',
+      startingRemotePort: '起始远端端口（按勾选顺序递增）',
+      selectAll: '全选未导入',
+      clearSelection: '清空勾选',
+      importSelected: count => `导入所选 (${count})`,
+      importing: '正在导入…',
+      missingUsernameError: alias => `主机「${alias}」未配置 User，请填写默认用户名。`,
+      portRangeError: '起始远端端口会导致部分服务器端口超出 1024–65535 范围。',
+      importedNotice: count => `已成功导入 ${count} 台服务器。`,
+      partialError: (succeeded, failed, firstError) => `已导入 ${succeeded} 台，${failed} 台失败：${firstError}`,
+      scanFailedFallback: '读取 SSH 配置文件失败。',
+    },
     validation: {
       missingServerFields: '请填写服务器名称、地址和用户名。',
       missingKeyPath: '请选择或填写 SSH 私钥路径。',
@@ -529,6 +585,7 @@ export const messages: Record<Locale, Messages> = {
       sshConnection: 'SSH 握手失败。',
       sshTimeout: 'SSH 操作超时。',
       sshAuthentication: 'SSH 认证失败。请核对密码、私钥和服务器支持的登录方式。',
+      agentUnavailable: '无法连接系统 SSH Agent 或其中没有可用密钥。请确认 ssh-agent 已运行并已添加密钥（ssh-add）。',
       credentialMissing: '需要本次连接的密码或私钥口令。',
       credentialUnavailable: '系统凭据库不可用。',
       credentialAccessDenied: '系统凭据库拒绝访问。',
@@ -552,6 +609,7 @@ export const messages: Record<Locale, Messages> = {
     errors: {
       revisionConflict: '配置已更新，请核对新配置后重新提交。',
       credentialMissing: '本次连接需要密码或私钥口令。',
+      agentUnavailable: '系统 SSH Agent 不可用或未加载密钥。',
       credentialUnavailable: '系统凭据库不可用。',
       credentialAccessDenied: '系统凭据库拒绝访问。',
       credentialDecisionRequired: '修改登录身份时，请明确替换或移除原凭据。',
@@ -614,6 +672,7 @@ export const messages: Record<Locale, Messages> = {
       connectedCount: count => `${count} connected`,
       serverListAria: 'Server list',
       addServer: 'Add Server',
+      importSshConfig: 'Import SSH Config',
       settings: 'Settings',
       switchToLight: 'Switch to light theme',
       switchToDark: 'Switch to dark theme',
@@ -624,6 +683,7 @@ export const messages: Record<Locale, Messages> = {
       title: 'Add your first server',
       description: 'Safely share your local proxy with remote Linux servers over an SSH reverse tunnel.',
       addServer: 'Add Server',
+      importSshConfig: 'Import ~/.ssh/config',
     },
     connection: {
       routeAria: 'Tunnel Route',
@@ -647,6 +707,7 @@ export const messages: Record<Locale, Messages> = {
       authMethod: 'Authentication',
       authPrivateKey: 'SSH Private Key',
       authPassword: 'Password',
+      authAgent: 'System SSH Agent',
       autoReconnect: 'Auto-Reconnect',
       duration: 'Uptime',
       durationSeconds: seconds => `${seconds}s`,
@@ -695,6 +756,7 @@ export const messages: Record<Locale, Messages> = {
       activeEditNote: 'Only the server name can be edited while connected.',
       saveButton: 'Save Server',
       enterCredentialError: 'Please enter the credential to save.',
+      agentHint: 'Authenticates via local SSH_AUTH_SOCK (macOS/Linux) or OpenSSH Agent / Pageant (Windows).',
       saveFailedFallback: 'Failed to save server. Please check your input.',
       chooseKeyError: 'Unable to open file picker. You can enter the private key path directly.',
       chooseKeyTitle: 'Select SSH Private Key',
@@ -798,6 +860,30 @@ export const messages: Record<Locale, Messages> = {
       saveFailedFallback: 'Failed to save settings.',
       savedNotice: 'Settings saved.',
     },
+    sshImport: {
+      title: 'Import from ~/.ssh/config',
+      description: 'Scan local OpenSSH config (including Include directives and Host * defaults) and batch-create server entries.',
+      customPath: 'Config file path (leave blank for default ~/.ssh/config)',
+      customPathPlaceholder: 'Default ~/.ssh/config',
+      rescan: 'Rescan',
+      scanning: 'Scanning…',
+      empty: 'No importable SSH host entries were found.',
+      alreadyAdded: 'Already added',
+      jumpBadge: jump => `ProxyJump: ${jump}`,
+      fallbackUsername: 'Fallback Username (used when User is omitted)',
+      fallbackUsernamePlaceholder: 'e.g. ubuntu or root',
+      useAgentFallback: 'Use System SSH Agent when IdentityFile is omitted',
+      startingRemotePort: 'Starting Remote Port (auto-incremented)',
+      selectAll: 'Select New',
+      clearSelection: 'Clear',
+      importSelected: count => `Import Selected (${count})`,
+      importing: 'Importing…',
+      missingUsernameError: alias => `Host "${alias}" has no User directive; please provide a fallback username.`,
+      portRangeError: 'Starting remote port overflows the valid 1024–65535 range for the selected hosts.',
+      importedNotice: count => `Imported ${count} server(s).`,
+      partialError: (succeeded, failed, firstError) => `Imported ${succeeded}, failed ${failed}: ${firstError}`,
+      scanFailedFallback: 'Unable to scan SSH config file.',
+    },
     validation: {
       missingServerFields: 'Please enter the server name, host, and username.',
       missingKeyPath: 'Please select or enter an SSH private key path.',
@@ -847,6 +933,7 @@ export const messages: Record<Locale, Messages> = {
       sshConnection: 'SSH handshake failed.',
       sshTimeout: 'SSH operation timed out.',
       sshAuthentication: 'SSH authentication failed. Check your password, key, and server auth methods.',
+      agentUnavailable: 'Unable to connect to the system SSH agent or no usable keys are loaded. Ensure ssh-agent is running (ssh-add).',
       credentialMissing: 'A password or key passphrase is required for this connection.',
       credentialUnavailable: 'System credential store is unavailable.',
       credentialAccessDenied: 'Access to the system credential store was denied.',
@@ -870,6 +957,7 @@ export const messages: Record<Locale, Messages> = {
     errors: {
       revisionConflict: 'Configuration was updated elsewhere. Review the latest state and submit again.',
       credentialMissing: 'A password or key passphrase is required for this connection.',
+      agentUnavailable: 'System SSH agent is unavailable or has no keys loaded.',
       credentialUnavailable: 'System credential store is unavailable.',
       credentialAccessDenied: 'Access to the system credential store was denied.',
       credentialDecisionRequired: 'Explicitly choose whether to replace or remove the saved credential when changing identity.',

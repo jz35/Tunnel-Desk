@@ -224,6 +224,7 @@ pub fn run() {
             commands::confirm_host_key,
             commands::test_local_proxy,
             commands::detect_local_proxies,
+            commands::scan_ssh_config,
             commands::diagnose_server,
             commands::get_diagnostic_snapshot,
             commands::cancel_diagnostic,

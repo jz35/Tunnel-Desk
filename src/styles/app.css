@@ -868,6 +868,38 @@ input:not([type="checkbox"]):focus, select:focus {
 .sparkline-baseline { stroke: var(--line); stroke-width: 1; }
 .sparkline-down { stroke: var(--green); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .sparkline-up { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 3 2; stroke-linecap: round; stroke-linejoin: round; }
+.import-button {
+  width: 100%;
+  justify-content: center;
+  font-size: 0.82rem;
+  color: var(--sidebar-muted);
+}
+.import-path-label { margin-top: 12px; }
+.import-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.import-list {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 12px;
+  max-height: 220px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel-subtle);
+}
+.import-item {
+  border-bottom: 1px solid var(--line);
+  padding: 6px 10px;
+}
+.import-item:last-child { border-bottom: 0; }
+.import-checkbox { margin: 0; width: 100%; }
+.import-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.import-title-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.import-meta small { color: var(--muted); font-size: 0.78rem; }
 pre {
   background: var(--panel-subtle);
   border: 1px solid var(--line);

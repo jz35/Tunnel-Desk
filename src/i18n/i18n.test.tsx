@@ -95,6 +95,7 @@ describe('en-US component rendering and language switching', () => {
           toggleTheme={noop}
           select={noop}
           add={noop}
+          importConfig={noop}
           settings={noop}
         />
         <ConnectionPanel
@@ -195,6 +196,7 @@ describe('en-US component rendering and language switching', () => {
           toggleTheme={noop}
           select={noop}
           add={noop}
+          importConfig={noop}
           settings={noop}
         />
         <SettingsDialog

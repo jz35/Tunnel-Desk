@@ -31,6 +31,7 @@ pub(super) fn classify_failure(stage: FailureStage, code: ErrorCode) -> RetryCla
             | CredentialMissing
             | CredentialAccessDenied
             | SshAuthentication
+            | AgentUnavailable
             | PrivateKeyInvalid
             | ForwardRequestRejected,
         ) => RetryClass::UserAction,

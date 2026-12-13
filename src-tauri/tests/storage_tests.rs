@@ -3,7 +3,7 @@ mod support;
 use support::{TestContext, new_server, replace};
 use tunneldesk::{
     error::ErrorCode,
-    models::{AppSettings, CredentialUpdate},
+    models::{AppSettings, AuthMethod, CredentialUpdate},
 };
 
 #[tokio::test]
@@ -35,7 +35,7 @@ async fn config_survives_reopen_and_migration_is_repeatable() {
             row.get(0)
         })
         .unwrap();
-    assert_eq!(versions, 3);
+    assert_eq!(versions, 4);
 }
 
 #[tokio::test]
@@ -90,6 +90,32 @@ async fn migration_from_v2_adds_default_no_proxy() {
     let app = ctx.open().await;
     let settings = app.service().get_settings().await.unwrap();
     assert_eq!(settings.no_proxy, "localhost,127.0.0.1,::1");
+    app.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn migration_from_v3_adds_agent_auth_and_roundtrips_agent_server() {
+    let ctx = TestContext::new();
+    let app = ctx.open().await;
+    app.shutdown().await.unwrap();
+    let path = ctx.paths.database_path();
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch("DELETE FROM schema_migrations WHERE version>=4; PRAGMA user_version=3;")
+        .unwrap();
+    drop(conn);
+
+    let app = ctx.open().await;
+    let mut input = new_server(CredentialUpdate::Keep);
+    input.draft.auth_method = AuthMethod::Agent;
+    input.draft.key_path = None;
+    let saved = app.service().save(input).await.unwrap().value;
+    assert_eq!(saved.draft.auth_method, AuthMethod::Agent);
+    assert_eq!(saved.draft.key_path, None);
+    app.shutdown().await.unwrap();
+
+    let app = ctx.open().await;
+    let reloaded = app.service().get(saved.id).await.unwrap();
+    assert_eq!(reloaded.draft.auth_method, AuthMethod::Agent);
     app.shutdown().await.unwrap();
 }
 
@@ -152,9 +178,18 @@ fn configuration_rejects_unsafe_addresses_and_invalid_ports() {
     draft.remote_port = 17892;
     draft.proxy.loopback_host = "192.0.2.1".into();
     assert_eq!(
-        draft.validate().unwrap_err().to_public().field,
+        draft.clone().validate().unwrap_err().to_public().field,
         Some("loopbackHost")
     );
+    draft.proxy.loopback_host = "127.0.0.1".into();
+    draft.auth_method = AuthMethod::Agent;
+    draft.key_path = Some(std::path::PathBuf::from("C:\\keys\\id_ed25519"));
+    assert_eq!(
+        draft.clone().validate().unwrap_err().to_public().field,
+        Some("keyPath")
+    );
+    draft.key_path = None;
+    assert!(draft.validate().is_ok());
 
     for invalid in [
         "http://example.com",

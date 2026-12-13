@@ -138,7 +138,7 @@ export function ConnectionPanel({ server, snapshot, traffic, busy, connect, disc
           <h2 className="panel-title"><KeyIcon size={15} />{t.connection.sessionTitle}</h2>
         </div>
         <dl>
-          <div><dt>{t.connection.authMethod}</dt><dd>{server.authMethod === 'privateKey' ? t.connection.authPrivateKey : t.connection.authPassword}</dd></div>
+          <div><dt>{t.connection.authMethod}</dt><dd>{server.authMethod === 'privateKey' ? t.connection.authPrivateKey : server.authMethod === 'agent' ? t.connection.authAgent : t.connection.authPassword}</dd></div>
           <div><dt>{t.connection.autoReconnect}</dt><dd>{server.autoReconnect ? t.common.on : t.common.off}</dd></div>
           {connected && <div><dt>{t.connection.duration}</dt><dd className="mono">{t.connection.durationSeconds(elapsed || 0)}</dd></div>}
           <div><dt>{t.connection.savedCredential}</dt><dd>{server.hasSavedCredential ? t.common.yes : t.common.no}</dd></div>
