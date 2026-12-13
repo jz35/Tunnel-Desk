@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-13
+
 ### Added
 - **ProxyJump / Bastion tunneling**: Connect through an SSH jump host (`direct-tcpip` channel) with independent TOFU host-key verification and `ssh-agent` or private-key authentication, plus UI configuration and `ProxyJump` resolution in `~/.ssh/config` import.
 - **System `ssh-agent` authentication**: Passwordless authentication via `SSH_AUTH_SOCK` (macOS/Linux) and Windows OpenSSH named pipe (`\\.\pipe\openssh-ssh-agent`).
