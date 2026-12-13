@@ -1,7 +1,9 @@
 use std::fs;
 
 use tempfile::tempdir;
-use tunneldesk::ssh_config::{parse_ssh_config_file, scan_ssh_config_file};
+use tunneldesk::ssh_config::{
+    JumpHostSuggestion, parse_ssh_config_file, scan_ssh_config_file,
+};
 
 #[test]
 fn parses_hosts_defaults_includes_and_guards_cycles() {
@@ -66,6 +68,15 @@ Host *
         Some(ssh_dir.join("id_gpu").to_string_lossy().as_ref())
     );
     assert_eq!(gpu.proxy_jump.as_deref(), Some("bastion"));
+    assert_eq!(
+        gpu.jump_suggestion,
+        Some(JumpHostSuggestion {
+            host: "bastion.example.com".into(),
+            ssh_port: 22,
+            username: Some("ops".into()),
+            key_path: Some(ssh_dir.join("id_ed25519").to_string_lossy().into_owned()),
+        })
+    );
 
     let corp = &entries[1];
     assert_eq!(corp.alias, "box.corp.internal");
@@ -82,6 +93,37 @@ Host *
     assert_eq!(bastion.host, "bastion.example.com");
     assert_eq!(bastion.ssh_port, 22);
     assert_eq!(bastion.username.as_deref(), Some("ops"));
+}
+
+#[test]
+fn parses_inline_proxy_jump_specifiers() {
+    let dir = tempdir().unwrap();
+    let home = dir.path();
+    let ssh_dir = home.join(".ssh");
+    fs::create_dir_all(&ssh_dir).unwrap();
+    let cfg = ssh_dir.join("config");
+    fs::write(
+        &cfg,
+        r#"
+Host direct-jump
+    HostName 10.0.0.8
+    User gpu
+    ProxyJump alice@jump.example.com:2202
+"#,
+    )
+    .unwrap();
+
+    let entries = parse_ssh_config_file(&cfg, &ssh_dir, Some(home)).unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(
+        entries[0].jump_suggestion,
+        Some(JumpHostSuggestion {
+            host: "jump.example.com".into(),
+            ssh_port: 2202,
+            username: Some("alice".into()),
+            key_path: None,
+        })
+    );
 }
 
 #[test]

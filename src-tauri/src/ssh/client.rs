@@ -7,7 +7,11 @@ use std::{
 
 use anyhow::{Context, Result, bail, ensure};
 use russh::{Disconnect, client};
-use tokio::{sync::watch, time::timeout};
+use tokio::{
+    io::{AsyncRead, AsyncWrite},
+    sync::watch,
+    time::timeout,
+};
 use tokio_util::sync::CancellationToken;
 
 use super::{
@@ -58,6 +62,8 @@ pub struct SshSession {
     requested_forward: bool,
     transport_ended: bool,
     transport_guard: Option<TransportGuard>,
+    jump_handle: Option<client::Handle<PinnedHandler>>,
+    jump_transport_guard: Option<TransportGuard>,
 }
 
 struct TransportGuard(std::net::TcpStream);
@@ -121,6 +127,8 @@ impl SshSession {
             requested_forward: false,
             transport_ended: false,
             transport_guard: None,
+            jump_handle: None,
+            jump_transport_guard: None,
         };
         let authentication = authenticate(&mut session.handle, username, auth);
         if let Err(error) = run_bounded(&session.stop, "SSH authentication", authentication).await {
@@ -135,53 +143,10 @@ impl SshSession {
         target: SocketAddr,
         stop: CancellationToken,
         verify: HostKeyVerifier,
-        mut confirming: watch::Receiver<bool>,
+        confirming: watch::Receiver<bool>,
     ) -> AppResult<Self> {
-        let forwarding = Arc::new(Forwarding::new(target));
-        let config = Arc::new(client::Config {
-            keepalive_interval: Some(Duration::from_secs(15)),
-            keepalive_max: 3,
-            ..Default::default()
-        });
-        let deadline = tokio::time::Instant::now() + NETWORK_TIMEOUT;
-        let socket = tokio::select! {
-            biased;
-            _ = stop.cancelled() => return Err(cancelled()),
-            result = tokio::time::timeout_at(deadline, tokio::net::TcpStream::connect(address)) => {
-                result.map_err(|_| ssh_timeout())?.and_then(tokio::net::TcpStream::into_std)
-                    .map_err(network_or_connection)?
-            }
-        };
-        let guard = TransportGuard(socket.try_clone().map_err(|_| connection_error())?);
-        let socket = tokio::net::TcpStream::from_std(socket).map_err(|_| connection_error())?;
-        let handshake = client::connect_stream(
-            config,
-            socket,
-            PinnedHandler {
-                trust: Trust::Verify(verify),
-                forwarding: Arc::clone(&forwarding),
-            },
-        );
-        tokio::pin!(handshake);
-        let handle = tokio::select! {
-            biased;
-            _ = stop.cancelled() => return Err(cancelled()),
-            result = &mut handshake => result,
-            Ok(()) = async { confirming.wait_for(|waiting| *waiting).await.map(|_| ()) } => {
-                tokio::select! {
-                    biased;
-                    _ = stop.cancelled() => return Err(cancelled()),
-                    result = timeout(Duration::from_secs(138), &mut handshake) => result.map_err(|_| ssh_timeout())?,
-                }
-            }
-            _ = tokio::time::sleep_until(deadline) => return Err(ssh_timeout()),
-        }.map_err(|error| match error {
-            SshError::Trust(error) => error,
-            SshError::Russh(russh::Error::UnknownKey) => AppError::new(ErrorCode::HostKeyRejected, "The SSH host key was rejected"),
-            SshError::Russh(russh::Error::IO(error)) => network_or_connection(error),
-            SshError::Russh(russh::Error::Disconnect) => network_error(),
-            SshError::Russh(_) => connection_error(),
-        })?;
+        let (handle, forwarding, guard) =
+            connect_tcp_verified(address, target, &stop, verify, confirming).await?;
         Ok(Self {
             handle,
             forwarding,
@@ -191,6 +156,93 @@ impl SshSession {
             requested_forward: false,
             transport_ended: false,
             transport_guard: Some(guard),
+            jump_handle: None,
+            jump_transport_guard: None,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn open_via_jump(
+        jump_address: (&str, u16),
+        jump_username: &str,
+        jump_auth: Authentication,
+        jump_verify: HostKeyVerifier,
+        jump_confirming: watch::Receiver<bool>,
+        target_address: (&str, u16),
+        target: SocketAddr,
+        stop: CancellationToken,
+        target_verify: HostKeyVerifier,
+        target_confirming: watch::Receiver<bool>,
+    ) -> AppResult<Self> {
+        let (mut jump_handle, _jump_forwarding, jump_guard) =
+            connect_tcp_verified(jump_address, target, &stop, jump_verify, jump_confirming)
+                .await?;
+        if let Err(error) =
+            authenticate_handle(&mut jump_handle, jump_username, jump_auth, &stop).await
+        {
+            close_handle(jump_handle, Some(jump_guard), "Jump tunnel closed").await;
+            return Err(error);
+        }
+        let channel = tokio::select! {
+            biased;
+            _ = stop.cancelled() => {
+                close_handle(jump_handle, Some(jump_guard), "Jump tunnel closed").await;
+                return Err(cancelled());
+            }
+            result = timeout(
+                NETWORK_TIMEOUT,
+                jump_handle.channel_open_direct_tcpip(
+                    target_address.0,
+                    u32::from(target_address.1),
+                    LOOPBACK,
+                    0,
+                ),
+            ) => {
+                match result {
+                    Ok(Ok(channel)) => channel,
+                    Ok(Err(error)) => {
+                        close_handle(jump_handle, Some(jump_guard), "Jump tunnel closed").await;
+                        return Err(match error {
+                            russh::Error::Disconnect | russh::Error::SendError => network_error(),
+                            _ => connection_error(),
+                        });
+                    }
+                    Err(_) => {
+                        close_handle(jump_handle, Some(jump_guard), "Jump tunnel closed").await;
+                        return Err(ssh_timeout());
+                    }
+                }
+            }
+        };
+        let forwarding = Arc::new(Forwarding::new(target));
+        let deadline = tokio::time::Instant::now() + NETWORK_TIMEOUT;
+        let handle = match handshake_verified(
+            channel.into_stream(),
+            Arc::clone(&forwarding),
+            &stop,
+            target_verify,
+            target_confirming,
+            deadline,
+        )
+        .await
+        {
+            Ok(handle) => handle,
+            Err(error) => {
+                close_handle(jump_handle, Some(jump_guard), "Jump tunnel closed").await;
+                return Err(error);
+            }
+        };
+        Ok(Self {
+            handle,
+            forwarding,
+            stop,
+            remote_port: None,
+            listener_check: None,
+            requested_forward: false,
+            transport_ended: false,
+            transport_guard: None,
+            jump_handle: Some(jump_handle),
+            jump_transport_guard: Some(jump_guard),
         })
     }
 
@@ -199,30 +251,7 @@ impl SshSession {
         username: &str,
         auth: Authentication,
     ) -> AppResult<()> {
-        tokio::select! {
-            biased;
-            _ = self.stop.cancelled() => Err(cancelled()),
-            result = timeout(NETWORK_TIMEOUT, authenticate(&mut self.handle, username, auth)) => {
-                result.map_err(|_| ssh_timeout())?.map_err(|error| {
-                    if matches!(
-                        error.downcast_ref::<russh::Error>(),
-                        Some(russh::Error::Disconnect | russh::Error::SendError)
-                    ) {
-                        network_error()
-                    } else if error.downcast_ref::<AgentUnavailableError>().is_some() {
-                        AppError::new(
-                            ErrorCode::AgentUnavailable,
-                            "The system SSH agent is unavailable or has no keys loaded",
-                        )
-                    } else {
-                        AppError::new(
-                            ErrorCode::SshAuthentication,
-                            "SSH authentication failed. Check the credentials and supported methods.",
-                        )
-                    }
-                })
-            }
-        }
+        authenticate_handle(&mut self.handle, username, auth, &self.stop).await
     }
 
     pub(crate) async fn open_forward(&mut self, port: u16) -> AppResult<()> {
@@ -419,6 +448,17 @@ impl SshSession {
                 self.transport_ended = true;
             }
         }
+        if let Some(jump_handle) = self.jump_handle.take() {
+            close_handle(
+                jump_handle,
+                self.jump_transport_guard.take(),
+                "Jump tunnel closed",
+            )
+            .await;
+            if !self.transport_ended {
+                self.transport_ended = timeout(CLEANUP_TIMEOUT, &mut self.handle).await.is_ok();
+            }
+        }
         let drained = if self.transport_ended {
             self.forwarding.wait_for_tasks().await;
             true
@@ -526,6 +566,138 @@ fn network_or_connection(error: std::io::Error) -> AppError {
 impl Drop for SshSession {
     fn drop(&mut self) {
         self.forwarding.disable();
+    }
+}
+
+async fn connect_tcp_verified(
+    address: (&str, u16),
+    target: SocketAddr,
+    stop: &CancellationToken,
+    verify: HostKeyVerifier,
+    confirming: watch::Receiver<bool>,
+) -> AppResult<(client::Handle<PinnedHandler>, Arc<Forwarding>, TransportGuard)> {
+    let forwarding = Arc::new(Forwarding::new(target));
+    let deadline = tokio::time::Instant::now() + NETWORK_TIMEOUT;
+    let socket = tokio::select! {
+        biased;
+        _ = stop.cancelled() => return Err(cancelled()),
+        result = tokio::time::timeout_at(deadline, tokio::net::TcpStream::connect(address)) => {
+            result
+                .map_err(|_| ssh_timeout())?
+                .and_then(tokio::net::TcpStream::into_std)
+                .map_err(network_or_connection)?
+        }
+    };
+    let guard = TransportGuard(socket.try_clone().map_err(|_| connection_error())?);
+    let socket = tokio::net::TcpStream::from_std(socket).map_err(|_| connection_error())?;
+    let handle = handshake_verified(
+        socket,
+        Arc::clone(&forwarding),
+        stop,
+        verify,
+        confirming,
+        deadline,
+    )
+    .await?;
+    Ok((handle, forwarding, guard))
+}
+
+async fn handshake_verified<S>(
+    stream: S,
+    forwarding: Arc<Forwarding>,
+    stop: &CancellationToken,
+    verify: HostKeyVerifier,
+    mut confirming: watch::Receiver<bool>,
+    deadline: tokio::time::Instant,
+) -> AppResult<client::Handle<PinnedHandler>>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    let config = Arc::new(client::Config {
+        keepalive_interval: Some(Duration::from_secs(15)),
+        keepalive_max: 3,
+        ..Default::default()
+    });
+    let handshake = client::connect_stream(
+        config,
+        stream,
+        PinnedHandler {
+            trust: Trust::Verify(verify),
+            forwarding,
+        },
+    );
+    tokio::pin!(handshake);
+    tokio::select! {
+        biased;
+        _ = stop.cancelled() => return Err(cancelled()),
+        result = &mut handshake => result,
+        Ok(()) = async { confirming.wait_for(|waiting| *waiting).await.map(|_| ()) } => {
+            tokio::select! {
+                biased;
+                _ = stop.cancelled() => return Err(cancelled()),
+                result = timeout(Duration::from_secs(138), &mut handshake) => result.map_err(|_| ssh_timeout())?,
+            }
+        }
+        _ = tokio::time::sleep_until(deadline) => return Err(ssh_timeout()),
+    }
+    .map_err(|error| match error {
+        SshError::Trust(error) => error,
+        SshError::Russh(russh::Error::UnknownKey) => {
+            AppError::new(ErrorCode::HostKeyRejected, "The SSH host key was rejected")
+        }
+        SshError::Russh(russh::Error::IO(error)) => network_or_connection(error),
+        SshError::Russh(russh::Error::Disconnect) => network_error(),
+        SshError::Russh(_) => connection_error(),
+    })
+}
+
+async fn authenticate_handle(
+    handle: &mut client::Handle<PinnedHandler>,
+    username: &str,
+    auth: Authentication,
+    stop: &CancellationToken,
+) -> AppResult<()> {
+    tokio::select! {
+        biased;
+        _ = stop.cancelled() => Err(cancelled()),
+        result = timeout(NETWORK_TIMEOUT, authenticate(handle, username, auth)) => {
+            result.map_err(|_| ssh_timeout())?.map_err(|error| {
+                if matches!(
+                    error.downcast_ref::<russh::Error>(),
+                    Some(russh::Error::Disconnect | russh::Error::SendError)
+                ) {
+                    network_error()
+                } else if error.downcast_ref::<AgentUnavailableError>().is_some() {
+                    AppError::new(
+                        ErrorCode::AgentUnavailable,
+                        "The system SSH agent is unavailable or has no keys loaded",
+                    )
+                } else {
+                    AppError::new(
+                        ErrorCode::SshAuthentication,
+                        "SSH authentication failed. Check the credentials and supported methods.",
+                    )
+                }
+            })
+        }
+    }
+}
+
+async fn close_handle(
+    mut handle: client::Handle<PinnedHandler>,
+    guard: Option<TransportGuard>,
+    reason: &str,
+) {
+    let _ = timeout(
+        CLEANUP_TIMEOUT,
+        handle.disconnect(Disconnect::ByApplication, reason, ""),
+    )
+    .await;
+    if timeout(CLEANUP_TIMEOUT, &mut handle).await.is_err()
+        && let Some(guard) = guard
+    {
+        drop(guard);
+        let _ = timeout(CLEANUP_TIMEOUT, &mut handle).await;
     }
 }
 

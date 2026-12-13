@@ -47,3 +47,17 @@ it('displays live traffic rates, totals, and active channels when connected', ()
   expect(screen.getByText('512 B/s')).toBeTruthy()
   expect(screen.getByText('活跃通道: 3')).toBeTruthy()
 })
+
+it('shows configured jump host details in the route and session panels', () => {
+  const action = vi.fn()
+  render(<ConnectionPanel
+    server={{
+      ...server,
+      jumpHost: { host: 'bastion.corp', sshPort: 2222, username: 'jump', authMethod: 'agent', keyPath: null },
+    }}
+    snapshot={idle}
+    busy={false} connect={action} disconnect={action} edit={action} remove={action} forget={action} local={action} diagnose={action} commands={action} />)
+  expect(screen.getByText('经 jump@bastion.corp:2222')).toBeTruthy()
+  expect(screen.getByText('跳板机')).toBeTruthy()
+  expect(screen.getByText('jump@bastion.corp:2222')).toBeTruthy()
+})

@@ -63,6 +63,32 @@ impl ProxyConfig {
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct JumpHostConfig {
+    pub host: String,
+    pub ssh_port: u16,
+    pub username: String,
+    pub auth_method: AuthMethod,
+    pub key_path: Option<PathBuf>,
+}
+
+impl JumpHostConfig {
+    pub fn validate(mut self) -> AppResult<Self> {
+        self.host = normalize_host_field(&self.host, "jumpHost")?;
+        validate_username(&self.username, "jumpUsername")?;
+        validate_port(u32::from(self.ssh_port), "jumpSshPort", 1)?;
+        if self.auth_method == AuthMethod::Password {
+            return Err(AppError::invalid_field(
+                "jumpAuthMethod",
+                "Jump hosts only support private-key or ssh-agent authentication",
+            ));
+        }
+        self.key_path = validate_key_path(self.auth_method, self.key_path, "jumpKeyPath")?;
+        Ok(self)
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ServerDraft {
     pub name: String,
     pub host: String,
@@ -70,6 +96,8 @@ pub struct ServerDraft {
     pub username: String,
     pub auth_method: AuthMethod,
     pub key_path: Option<PathBuf>,
+    #[serde(default)]
+    pub jump_host: Option<JumpHostConfig>,
     pub proxy: ProxyConfig,
     pub remote_port: u16,
     pub auto_reconnect: bool,
@@ -88,47 +116,59 @@ impl ServerDraft {
             ));
         }
         self.host = normalize_host(&self.host)?;
-        if self.username.is_empty()
-            || self.username.len() > 64
-            || !self
-                .username
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
-        {
-            return Err(AppError::invalid_field("username", "Invalid SSH username"));
-        }
-        #[cfg(unix)]
-        if self.auth_method == AuthMethod::PrivateKey
-            && let Some(path) = &self.key_path
-            && let Some(rest) = path.to_str().and_then(|s| s.strip_prefix("~/"))
-            && let Some(dirs) = directories::BaseDirs::new()
-        {
-            self.key_path = Some(dirs.home_dir().join(rest));
-        }
-        match (&self.auth_method, &self.key_path) {
-            (AuthMethod::Password | AuthMethod::Agent, None) => {}
-            (AuthMethod::PrivateKey, Some(path))
-                if path.is_absolute()
-                    && path
-                        .to_str()
-                        .is_some_and(|s| !s.chars().any(char::is_control)) => {}
-            (AuthMethod::PrivateKey, _) => {
-                return Err(AppError::invalid_field(
-                    "keyPath",
-                    "Private-key authentication requires an absolute UTF-8 path",
-                ));
-            }
-            _ => {
-                return Err(AppError::invalid_field(
-                    "keyPath",
-                    "Only private-key authentication accepts a key path",
-                ));
-            }
-        }
+        validate_username(&self.username, "username")?;
+        self.key_path = validate_key_path(self.auth_method, self.key_path, "keyPath")?;
         validate_port(u32::from(self.ssh_port), "sshPort", 1)?;
         validate_port(u32::from(self.remote_port), "remotePort", 1024)?;
+        self.jump_host = self.jump_host.map(JumpHostConfig::validate).transpose()?;
         self.proxy = self.proxy.validate()?;
         Ok(self)
+    }
+}
+
+fn validate_username(username: &str, field: &'static str) -> AppResult<()> {
+    if username.is_empty()
+        || username.len() > 64
+        || !username
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+    {
+        return Err(AppError::invalid_field(field, "Invalid SSH username"));
+    }
+    Ok(())
+}
+
+fn validate_key_path(
+    auth_method: AuthMethod,
+    #[allow(unused_mut)] mut key_path: Option<PathBuf>,
+    field: &'static str,
+) -> AppResult<Option<PathBuf>> {
+    #[cfg(unix)]
+    if auth_method == AuthMethod::PrivateKey
+        && let Some(path) = &key_path
+        && let Some(rest) = path.to_str().and_then(|s| s.strip_prefix("~/"))
+        && let Some(dirs) = directories::BaseDirs::new()
+    {
+        key_path = Some(dirs.home_dir().join(rest));
+    }
+    match (auth_method, &key_path) {
+        (AuthMethod::Password | AuthMethod::Agent, None) => Ok(None),
+        (AuthMethod::PrivateKey, Some(path))
+            if path.is_absolute()
+                && path
+                    .to_str()
+                    .is_some_and(|s| !s.chars().any(char::is_control)) =>
+        {
+            Ok(key_path)
+        }
+        (AuthMethod::PrivateKey, _) => Err(AppError::invalid_field(
+            field,
+            "Private-key authentication requires an absolute UTF-8 path",
+        )),
+        _ => Err(AppError::invalid_field(
+            field,
+            "Only private-key authentication accepts a key path",
+        )),
     }
 }
 
@@ -140,6 +180,10 @@ pub fn validate_port(port: u32, field: &'static str, min: u16) -> AppResult<u16>
 }
 
 pub fn normalize_host(host: &str) -> AppResult<String> {
+    normalize_host_field(host, "host")
+}
+
+pub fn normalize_host_field(host: &str, field: &'static str) -> AppResult<String> {
     if let Ok(ip) = host.parse::<IpAddr>() {
         return Ok(ip.to_string());
     }
@@ -156,7 +200,7 @@ pub fn normalize_host(host: &str) -> AppResult<String> {
         })
     {
         return Err(AppError::invalid_field(
-            "host",
+            field,
             "Expected a DNS name or IP address",
         ));
     }
@@ -330,6 +374,7 @@ pub fn identity_changed(old: &ServerDraft, new: &ServerDraft) -> bool {
         || old.username != new.username
         || old.auth_method != new.auth_method
         || old.key_path != new.key_path
+        || old.jump_host != new.jump_host
 }
 
 #[derive(Debug, Serialize)]

@@ -39,6 +39,7 @@ fn desktop_serializes_large_sequence_exactly_and_flattens_configuration() {
             username: "test".into(),
             auth_method: AuthMethod::PrivateKey,
             key_path: None,
+            jump_host: None,
             proxy: ProxyConfig::default(),
             remote_port: 17893,
             auto_reconnect: true,

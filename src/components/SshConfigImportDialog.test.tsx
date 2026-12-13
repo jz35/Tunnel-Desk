@@ -29,6 +29,7 @@ it('scans ssh config, skips already-added by default, and batch-saves with incre
       username: 'ubuntu',
       keyPath: null,
       proxyJump: null,
+      jumpSuggestion: null,
       alreadyExists: true,
     },
     {
@@ -38,6 +39,12 @@ it('scans ssh config, skips already-added by default, and batch-saves with incre
       username: 'researcher',
       keyPath: '/home/u/.ssh/id_ed25519',
       proxyJump: 'bastion',
+      jumpSuggestion: {
+        host: 'bastion.example.com',
+        sshPort: 22,
+        username: 'ops',
+        keyPath: null,
+      },
       alreadyExists: false,
     },
     {
@@ -47,6 +54,7 @@ it('scans ssh config, skips already-added by default, and batch-saves with incre
       username: null,
       keyPath: null,
       proxyJump: null,
+      jumpSuggestion: null,
       alreadyExists: false,
     },
   ])
@@ -71,6 +79,13 @@ it('scans ssh config, skips already-added by default, and batch-saves with incre
       username: 'researcher',
       authMethod: 'privateKey',
       keyPath: '/home/u/.ssh/id_ed25519',
+      jumpHost: {
+        host: 'bastion.example.com',
+        sshPort: 22,
+        username: 'ops',
+        authMethod: 'agent',
+        keyPath: null,
+      },
       remotePort: 17892,
     }),
     { kind: 'keep' },

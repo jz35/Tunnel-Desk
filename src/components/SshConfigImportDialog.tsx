@@ -84,6 +84,15 @@ export function SshConfigImportDialog({ defaults, close, onImported }: Props) {
         username: item.username ?? fallback,
         authMethod: item.keyPath ? 'privateKey' : useAgentFallback ? 'agent' : 'password',
         keyPath: item.keyPath,
+        jumpHost: item.jumpSuggestion
+          ? {
+              host: item.jumpSuggestion.host,
+              sshPort: item.jumpSuggestion.sshPort,
+              username: item.jumpSuggestion.username ?? (item.username ?? fallback),
+              authMethod: item.jumpSuggestion.keyPath ? 'privateKey' : 'agent',
+              keyPath: item.jumpSuggestion.keyPath,
+            }
+          : null,
         proxy: defaults,
         remotePort: startPort + i,
         autoReconnect: true,

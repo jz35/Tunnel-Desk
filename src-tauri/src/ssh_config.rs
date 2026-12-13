@@ -17,6 +17,15 @@ const MAX_INCLUDE_DEPTH: usize = 5;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct JumpHostSuggestion {
+    pub host: String,
+    pub ssh_port: u16,
+    pub username: Option<String>,
+    pub key_path: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SshConfigEntry {
     pub alias: String,
     pub host: String,
@@ -24,6 +33,7 @@ pub struct SshConfigEntry {
     pub username: Option<String>,
     pub key_path: Option<String>,
     pub proxy_jump: Option<String>,
+    pub jump_suggestion: Option<JumpHostSuggestion>,
     pub already_exists: bool,
 }
 
@@ -131,11 +141,73 @@ pub fn parse_ssh_config_file(
             username: user,
             key_path: identity_file,
             proxy_jump,
+            jump_suggestion: None,
             already_exists: false,
         });
     }
 
+    let snapshot = entries.clone();
+    for entry in &mut entries {
+        entry.jump_suggestion = entry
+            .proxy_jump
+            .as_deref()
+            .and_then(|raw| resolve_proxy_jump(raw, &snapshot));
+    }
+
     Ok(entries)
+}
+
+fn resolve_proxy_jump(raw: &str, entries: &[SshConfigEntry]) -> Option<JumpHostSuggestion> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.contains(',') {
+        return None;
+    }
+    let (username_override, host_port) = match trimmed.rsplit_once('@') {
+        Some((user, rest)) if !user.is_empty() && !rest.is_empty() => (Some(user), rest),
+        Some(_) => return None,
+        None => (None, trimmed),
+    };
+    let (host_part, port_override) = parse_host_port(host_port)?;
+
+    if let Some(matched) = entries
+        .iter()
+        .find(|candidate| candidate.alias.eq_ignore_ascii_case(host_part))
+    {
+        return Some(JumpHostSuggestion {
+            host: matched.host.clone(),
+            ssh_port: port_override.unwrap_or(matched.ssh_port),
+            username: username_override
+                .map(str::to_owned)
+                .or_else(|| matched.username.clone()),
+            key_path: matched.key_path.clone(),
+        });
+    }
+
+    let host = normalize_host(host_part).ok()?;
+    Some(JumpHostSuggestion {
+        host,
+        ssh_port: port_override.unwrap_or(22),
+        username: username_override.map(str::to_owned),
+        key_path: None,
+    })
+}
+
+fn parse_host_port(input: &str) -> Option<(&str, Option<u16>)> {
+    if let Some(inner) = input.strip_prefix('[') {
+        let (host, rest) = inner.split_once(']')?;
+        if rest.is_empty() {
+            return Some((host, None));
+        }
+        let port_str = rest.strip_prefix(':')?;
+        let port = port_str.parse::<u16>().ok().filter(|p| *p >= 1)?;
+        return Some((host, Some(port)));
+    }
+    if input.matches(':').count() == 1 {
+        let (host, port_str) = input.rsplit_once(':')?;
+        let port = port_str.parse::<u16>().ok().filter(|p| *p >= 1)?;
+        return Some((host, Some(port)));
+    }
+    Some((input, None))
 }
 
 fn mark_existing(entries: &mut [SshConfigEntry], existing: &[ServerView]) {

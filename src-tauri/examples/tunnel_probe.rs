@@ -138,6 +138,7 @@ async fn main() -> Result<()> {
                     AuthMethod::PrivateKey
                 },
                 key_path: args.key.clone(),
+                jump_host: None,
                 proxy: ProxyConfig {
                     port: args.proxy_port,
                     protocol: if args.socks5 {

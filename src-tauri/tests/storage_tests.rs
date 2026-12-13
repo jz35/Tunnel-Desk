@@ -3,7 +3,7 @@ mod support;
 use support::{TestContext, new_server, replace};
 use tunneldesk::{
     error::ErrorCode,
-    models::{AppSettings, AuthMethod, CredentialUpdate},
+    models::{AppSettings, AuthMethod, CredentialUpdate, JumpHostConfig},
 };
 
 #[tokio::test]
@@ -35,7 +35,7 @@ async fn config_survives_reopen_and_migration_is_repeatable() {
             row.get(0)
         })
         .unwrap();
-    assert_eq!(versions, 4);
+    assert_eq!(versions, 5);
 }
 
 #[tokio::test]
@@ -120,6 +120,48 @@ async fn migration_from_v3_adds_agent_auth_and_roundtrips_agent_server() {
 }
 
 #[tokio::test]
+async fn migration_from_v4_adds_jump_host_and_roundtrips_config() {
+    let ctx = TestContext::new();
+    let app = ctx.open().await;
+    app.shutdown().await.unwrap();
+    let path = ctx.paths.database_path();
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch(
+        "ALTER TABLE servers DROP COLUMN jump_host;
+         ALTER TABLE servers DROP COLUMN jump_port;
+         ALTER TABLE servers DROP COLUMN jump_username;
+         ALTER TABLE servers DROP COLUMN jump_auth_method;
+         ALTER TABLE servers DROP COLUMN jump_key_path;
+         DELETE FROM schema_migrations WHERE version>=5;
+         PRAGMA user_version=4;",
+    )
+    .unwrap();
+    drop(conn);
+
+    let app = ctx.open().await;
+    let mut input = new_server(CredentialUpdate::Keep);
+    input.draft.jump_host = Some(JumpHostConfig {
+        host: "Bastion.Corp".into(),
+        ssh_port: 2222,
+        username: "jumpuser".into(),
+        auth_method: AuthMethod::Agent,
+        key_path: None,
+    });
+    let saved = app.service().save(input).await.unwrap().value;
+    let jump = saved.draft.jump_host.as_ref().unwrap();
+    assert_eq!(jump.host, "bastion.corp");
+    assert_eq!(jump.ssh_port, 2222);
+    assert_eq!(jump.username, "jumpuser");
+    assert_eq!(jump.auth_method, AuthMethod::Agent);
+    app.shutdown().await.unwrap();
+
+    let app = ctx.open().await;
+    let reloaded = app.service().get(saved.id).await.unwrap();
+    assert_eq!(reloaded.draft.jump_host, saved.draft.jump_host);
+    app.shutdown().await.unwrap();
+}
+
+#[tokio::test]
 async fn newer_schema_is_rejected_and_left_intact() {
     let ctx = TestContext::new();
     let path = ctx.paths.database_path();
@@ -189,6 +231,40 @@ fn configuration_rejects_unsafe_addresses_and_invalid_ports() {
         Some("keyPath")
     );
     draft.key_path = None;
+    draft.jump_host = Some(JumpHostConfig {
+        host: "bastion.example".into(),
+        ssh_port: 22,
+        username: "jump".into(),
+        auth_method: AuthMethod::Password,
+        key_path: None,
+    });
+    assert_eq!(
+        draft.clone().validate().unwrap_err().to_public().field,
+        Some("jumpAuthMethod")
+    );
+    draft.jump_host = Some(JumpHostConfig {
+        host: "ssh://bastion.example".into(),
+        ssh_port: 22,
+        username: "jump".into(),
+        auth_method: AuthMethod::Agent,
+        key_path: None,
+    });
+    assert_eq!(
+        draft.clone().validate().unwrap_err().to_public().field,
+        Some("jumpHost")
+    );
+    draft.jump_host = Some(JumpHostConfig {
+        host: "BASTION.Example".into(),
+        ssh_port: 22,
+        username: "jump".into(),
+        auth_method: AuthMethod::Agent,
+        key_path: None,
+    });
+    assert_eq!(
+        draft.clone().validate().unwrap().jump_host.unwrap().host,
+        "bastion.example"
+    );
+    draft.jump_host = None;
     assert!(draft.validate().is_ok());
 
     for invalid in [
