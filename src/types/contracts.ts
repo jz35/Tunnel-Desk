@@ -1,12 +1,13 @@
 export type Protocol = 'http' | 'socks5'
 export type AuthMethod = 'password' | 'privateKey'
 export type ProxyConfig = { loopbackHost: string; port: number; protocol: Protocol }
+export type DetectedProxy = ProxyConfig & { label: string }
 export type ServerDraft = {
   name: string; host: string; sshPort: number; username: string; authMethod: AuthMethod
   keyPath: string | null; proxy: ProxyConfig; remotePort: number; autoReconnect: boolean
 }
 export type Server = ServerDraft & { id: string; revision: number; hasSavedCredential: boolean }
-export type Settings = { revision: number; closeToTray: boolean; defaultProxy: ProxyConfig; diagnosticUrl: string }
+export type Settings = { revision: number; closeToTray: boolean; defaultProxy: ProxyConfig; diagnosticUrl: string; noProxy: string }
 export type CredentialUpdate = { kind: 'keep' | 'forget' } | { kind: 'replace'; secret: string }
 export type Context = { serverId: string; operationId: string; attemptId: number }
 export type HostDecision = 'reject' | 'acceptOnce' | 'acceptAndRemember' | 'replaceTrusted'
@@ -36,5 +37,13 @@ export type Catalog = { generation: string; servers: Server[]; connections: Conn
 export type Startup = { storageReady: boolean; credentialError: string | null; pendingCleanupCount: number }
 export type Bootstrap = Catalog & { schemaVersion: number; settings: Settings; startup: Startup }
 export type Mutation<T> = { value: T; cleanupPending: boolean }
-export type ProxyCommands = { enable: string; clear: string; check: string; scope: string }
+export type ProxyCommands = {
+  enable: string; clear: string; check: string; scope: string
+  noProxy: string; fishEnable: string; fishClear: string
+  gitCommand: string; pipCommand: string; dockerHint: string; huggingfaceHint: string
+}
 export type PublicError = { code: string; message: string; field: string | null; retryable: boolean }
+export type TrafficMetrics = {
+  serverId: string; operationId: string; bytesUp: string; bytesDown: string
+  rateUpBps: number; rateDownBps: number; activeChannels: number; sampledAt: string
+}

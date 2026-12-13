@@ -2,7 +2,7 @@ import { useCallback, useEffect, useReducer, useState } from 'react'
 import type { UnlistenFn } from '@tauri-apps/api/event'
 import { describeError, desktop } from '../api/desktop'
 import { useI18n } from '../i18n'
-import type { ConnectionSnapshot, Diagnostic } from '../types/contracts'
+import type { ConnectionSnapshot, Diagnostic, TrafficMetrics } from '../types/contracts'
 import { initialStore, reduceStore } from './store'
 
 type StartupErrorState =
@@ -64,6 +64,9 @@ export function useDesktopEvents() {
       })),
       retain(desktop.listen<Diagnostic>('diagnostic_updated', event => {
         if (!disposed) dispatch({ type: 'diagnostic', value: event.payload })
+      })),
+      retain(desktop.listen<TrafficMetrics>('traffic_updated', event => {
+        if (!disposed) dispatch({ type: 'traffic', value: event.payload })
       })),
       retain(desktop.listen('servers_changed', () => void synchronize())),
       retain(desktop.listen('sync_required', () => void synchronize())),

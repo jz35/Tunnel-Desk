@@ -85,6 +85,12 @@ export interface Messages {
     forgetCredential: string
     localProxyHint: string
     testLocalProxy: string
+    trafficTitle: string
+    downloadRate: string
+    uploadRate: string
+    totalTraffic: string
+    activeChannels: string
+    trafficSparklineAria: string
   }
   activity: {
     title: string
@@ -124,6 +130,10 @@ export interface Messages {
     chooseKeyError: string
     chooseKeyTitle: string
     savedNotice: string
+    detectProxies: string
+    detectingProxies: string
+    noProxiesFound: string
+    detectFailedFallback: string
   }
   credentialDialog: {
     title: (name: string) => string
@@ -181,9 +191,17 @@ export interface Messages {
     title: string
     description: string
     generating: string
+    tabBash: string
+    tabFish: string
+    tabTools: string
     enable: string
     check: string
     clear: string
+    gitCommand: string
+    pipCommand: string
+    dockerHint: string
+    huggingfaceHint: string
+    noProxyNote: (list: string) => string
     copyAria: (label: string) => string
     copiedNotice: string
     copyFailedError: string
@@ -200,6 +218,9 @@ export interface Messages {
     defaultProxyPort: string
     defaultProxyProtocol: string
     diagnosticUrl: string
+    noProxy: string
+    noProxyPlaceholder: string
+    noProxyHint: string
     saveButton: string
     saveFailedFallback: string
     savedNotice: string
@@ -211,6 +232,7 @@ export interface Messages {
     missingDefaultProxyHost: string
     invalidDiagnosticUrl: string
     invalidDiagnosticUrlRules: string
+    invalidNoProxy: string
     portRange: (label: string, min: number) => string
     portLabels: {
       sshPort: string
@@ -314,6 +336,12 @@ export const messages: Record<Locale, Messages> = {
       forgetCredential: '移除已保存凭据',
       localProxyHint: '检查本机代理端口连通性与 HTTPS 请求转发。',
       testLocalProxy: '测试本机代理',
+      trafficTitle: '实时流量',
+      downloadRate: '下行速率',
+      uploadRate: '上行速率',
+      totalTraffic: '累计流量',
+      activeChannels: '活跃通道',
+      trafficSparklineAria: '隧道实时吞吐趋势图',
     },
     activity: {
       title: '最近活动',
@@ -353,6 +381,10 @@ export const messages: Record<Locale, Messages> = {
       chooseKeyError: '无法打开文件选择器。你也可以直接填写私钥路径。',
       chooseKeyTitle: '选择 SSH 私钥',
       savedNotice: '服务器配置已保存。',
+      detectProxies: '自动探测本机代理',
+      detectingProxies: '探测中…',
+      noProxiesFound: '未在常见回环端口探测到代理，请手动填写端口。',
+      detectFailedFallback: '本机代理探测失败。',
     },
     credentialDialog: {
       title: name => `连接 ${name}`,
@@ -412,11 +444,19 @@ export const messages: Record<Locale, Messages> = {
     },
     proxyCommands: {
       title: '远端代理命令',
-      description: '在远端 Bash 或 Zsh 中执行，仅作用于当前终端及其子进程。清理不会恢复先前的自定义值。',
+      description: '在远端终端中执行，仅作用于当前会话及其子进程。清理不会恢复先前的自定义值。',
       generating: '正在生成…',
+      tabBash: 'Bash / Zsh',
+      tabFish: 'Fish',
+      tabTools: 'Git 与常用工具',
       enable: '启用代理',
       check: '检查代理',
       clear: '清理变量',
+      gitCommand: 'Git 单次代理',
+      pipCommand: 'Pip 临时代理',
+      dockerHint: 'Docker Build 代理',
+      huggingfaceHint: 'Hugging Face 下载',
+      noProxyNote: list => `当前 NO_PROXY 白名单：${list}`,
       copyAria: label => `复制${label}`,
       copiedNotice: '已复制到剪贴板。',
       copyFailedError: '无法写入剪贴板，请选中命令手动复制。',
@@ -433,6 +473,9 @@ export const messages: Record<Locale, Messages> = {
       defaultProxyPort: '默认代理端口',
       defaultProxyProtocol: '默认代理协议',
       diagnosticUrl: 'HTTPS 诊断目标',
+      noProxy: 'NO_PROXY 白名单',
+      noProxyPlaceholder: 'localhost,127.0.0.1,::1,*.internal',
+      noProxyHint: '逗号分隔不走代理的地址（如内网镜像源、局域网网段）。',
       saveButton: '保存偏好',
       saveFailedFallback: '保存偏好失败。',
       savedNotice: '偏好已保存。',
@@ -444,6 +487,7 @@ export const messages: Record<Locale, Messages> = {
       missingDefaultProxyHost: '请填写默认代理地址。',
       invalidDiagnosticUrl: '请输入有效的 HTTPS 诊断地址。',
       invalidDiagnosticUrlRules: '诊断地址必须使用 HTTPS，且不能包含登录信息或片段。',
+      invalidNoProxy: 'NO_PROXY 仅允许主机名、IP/CIDR、通配符和逗号分隔。',
       portRange: (label, min) => `${label}须在 ${min}–65535 之间。`,
       portLabels: {
         sshPort: 'SSH 端口',
@@ -610,6 +654,12 @@ export const messages: Record<Locale, Messages> = {
       forgetCredential: 'Forget Saved Credential',
       localProxyHint: 'Verify local proxy port reachability and HTTPS forwarding.',
       testLocalProxy: 'Test Local Proxy',
+      trafficTitle: 'Live Traffic',
+      downloadRate: 'Download',
+      uploadRate: 'Upload',
+      totalTraffic: 'Total Transferred',
+      activeChannels: 'Active Channels',
+      trafficSparklineAria: 'Tunnel throughput sparkline',
     },
     activity: {
       title: 'Recent Activity',
@@ -649,6 +699,10 @@ export const messages: Record<Locale, Messages> = {
       chooseKeyError: 'Unable to open file picker. You can enter the private key path directly.',
       chooseKeyTitle: 'Select SSH Private Key',
       savedNotice: 'Server configuration saved.',
+      detectProxies: 'Auto-Detect Local Proxy',
+      detectingProxies: 'Scanning…',
+      noProxiesFound: 'No common local proxy ports responded. Enter your proxy port manually.',
+      detectFailedFallback: 'Local proxy detection failed.',
     },
     credentialDialog: {
       title: name => `Connect to ${name}`,
@@ -708,11 +762,19 @@ export const messages: Record<Locale, Messages> = {
     },
     proxyCommands: {
       title: 'Remote Proxy Commands',
-      description: 'Run in a remote Bash or Zsh session. Applies only to the current shell and its child processes; unsetting will not restore prior values.',
+      description: 'Run in a remote shell session. Applies only to the current shell and its child processes; unsetting will not restore prior values.',
       generating: 'Generating…',
+      tabBash: 'Bash / Zsh',
+      tabFish: 'Fish',
+      tabTools: 'Git & Tools',
       enable: 'Enable Proxy',
       check: 'Verify Proxy',
       clear: 'Unset Variables',
+      gitCommand: 'One-off Git Command',
+      pipCommand: 'Pip Install via Proxy',
+      dockerHint: 'Docker Build Args',
+      huggingfaceHint: 'Hugging Face CLI Download',
+      noProxyNote: list => `Active NO_PROXY bypass list: ${list}`,
       copyAria: label => `Copy ${label}`,
       copiedNotice: 'Copied to clipboard.',
       copyFailedError: 'Unable to write to clipboard. Please select and copy the command manually.',
@@ -729,6 +791,9 @@ export const messages: Record<Locale, Messages> = {
       defaultProxyPort: 'Default Proxy Port',
       defaultProxyProtocol: 'Default Proxy Protocol',
       diagnosticUrl: 'HTTPS Diagnostic Target',
+      noProxy: 'NO_PROXY Bypass List',
+      noProxyPlaceholder: 'localhost,127.0.0.1,::1,*.internal',
+      noProxyHint: 'Comma-separated hosts, IPs, or CIDRs that bypass the tunnel proxy.',
       saveButton: 'Save Settings',
       saveFailedFallback: 'Failed to save settings.',
       savedNotice: 'Settings saved.',
@@ -740,6 +805,7 @@ export const messages: Record<Locale, Messages> = {
       missingDefaultProxyHost: 'Please enter a default proxy host.',
       invalidDiagnosticUrl: 'Please enter a valid HTTPS diagnostic URL.',
       invalidDiagnosticUrlRules: 'Diagnostic URL must use HTTPS and cannot contain credentials or fragments.',
+      invalidNoProxy: 'NO_PROXY may only contain comma-separated hostnames, IPs/CIDRs, and wildcards.',
       portRange: (label, min) => `${label} must be an integer between ${min} and 65535.`,
       portLabels: {
         sshPort: 'SSH port',

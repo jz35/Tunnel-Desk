@@ -30,4 +30,33 @@ describe('desktop reconciliation', () => {
     state = reduceStore(state, { type: 'bootstrap', value: { ...bootstrap, diagnostics: [{ ...diagnosis, phase: 'queued', result: null }] } })
     expect(state.diagnostics.d.result?.httpStatus).toEqual(403)
   })
+
+  it('tracks bounded traffic history for connected tunnels and clears on disconnect', () => {
+    let state = reduceStore(initialStore, {
+      type: 'bootstrap',
+      value: { ...bootstrap, connections: [{ ...idle, operationId: 'op-1', seq: '2', state: 'connected' }] },
+    })
+    for (let i = 1; i <= 35; i++) {
+      state = reduceStore(state, {
+        type: 'traffic',
+        value: {
+          serverId: server.id,
+          operationId: 'op-1',
+          bytesUp: String(i * 100),
+          bytesDown: String(i * 200),
+          rateUpBps: i * 10,
+          rateDownBps: i * 20,
+          activeChannels: 2,
+          sampledAt: '2026-12-13T00:00:00Z',
+        },
+      })
+    }
+    expect(state.traffic[server.id].history.length).toBe(30)
+    expect(state.traffic[server.id].latest.bytesDown).toBe('7000')
+    state = reduceStore(state, {
+      type: 'connection',
+      value: { ...idle, operationId: null, seq: '3', state: 'disconnected' },
+    })
+    expect(state.traffic[server.id]).toBeUndefined()
+  })
 })

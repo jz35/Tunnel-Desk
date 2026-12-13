@@ -87,6 +87,7 @@ impl DesktopState {
 fn bridge(window: WebviewWindow, service: &ServerService, stop: CancellationToken) {
     let mut connections = service.subscribe_connections();
     let mut diagnostics = service.subscribe_diagnostics();
+    let mut traffic = service.subscribe_traffic();
     tauri::async_runtime::spawn(async move {
         loop {
             tokio::select! {
@@ -99,6 +100,11 @@ fn bridge(window: WebviewWindow, service: &ServerService, stop: CancellationToke
                 event = diagnostics.recv() => match event {
                     Ok(snapshot) => { let _ = window.emit_to("main", "diagnostic_updated", snapshot); }
                     Err(RecvError::Lagged(_)) => { let _ = window.emit_to("main", "sync_required", ()); }
+                    Err(RecvError::Closed) => break,
+                },
+                event = traffic.recv() => match event {
+                    Ok(snapshot) => { let _ = window.emit_to("main", "traffic_updated", snapshot); }
+                    Err(RecvError::Lagged(_)) => {}
                     Err(RecvError::Closed) => break,
                 }
             }
@@ -217,6 +223,7 @@ pub fn run() {
             commands::get_connection_snapshot,
             commands::confirm_host_key,
             commands::test_local_proxy,
+            commands::detect_local_proxies,
             commands::diagnose_server,
             commands::get_diagnostic_snapshot,
             commands::cancel_diagnostic,

@@ -22,3 +22,18 @@ export function cleanupText(report: DisconnectReport | null, locale: Locale = 'z
   if (report.remoteListenerReleaseConfirmed === false) return messages[locale].cleanup.remoteUnconfirmed
   return null
 }
+
+const BYTE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB'] as const
+export function formatBytes(raw: number | string | bigint): string {
+  const num = typeof raw === 'bigint' ? Number(raw) : typeof raw === 'string' ? Number(raw) : raw
+  if (!Number.isFinite(num) || num <= 0) return '0 B'
+  let value = num
+  let unit = 0
+  while (value >= 1024 && unit < BYTE_UNITS.length - 1) {
+    value /= 1024
+    unit += 1
+  }
+  const digits = unit === 0 ? 0 : value >= 100 ? 0 : value >= 10 ? 1 : 2
+  return `${value.toFixed(digits)} ${BYTE_UNITS[unit]}`
+}
+export const formatRate = (bps: number): string => `${formatBytes(bps)}/s`

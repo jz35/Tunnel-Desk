@@ -21,6 +21,7 @@ async fn config_survives_reopen_and_migration_is_repeatable() {
     assert_eq!(created.draft.host, "server.example");
     let mut settings = defaults;
     settings.close_to_tray = false;
+    settings.no_proxy = "localhost,127.0.0.1,10.0.0.0/8".into();
     let settings = service.save_settings(settings).await.unwrap();
     app.shutdown().await.unwrap();
 
@@ -34,7 +35,7 @@ async fn config_survives_reopen_and_migration_is_repeatable() {
             row.get(0)
         })
         .unwrap();
-    assert_eq!(versions, 2);
+    assert_eq!(versions, 3);
 }
 
 #[tokio::test]
@@ -50,7 +51,7 @@ async fn migration_from_v1_preserves_configuration_and_creates_backup() {
     app.shutdown().await.unwrap();
     let path = ctx.paths.database_path();
     let conn = rusqlite::Connection::open(&path).unwrap();
-    conn.execute_batch("DROP TABLE trusted_host_keys; DELETE FROM schema_migrations WHERE version=2; PRAGMA user_version=1;").unwrap();
+    conn.execute_batch("DROP TABLE trusted_host_keys; ALTER TABLE settings DROP COLUMN no_proxy; DELETE FROM schema_migrations WHERE version>=2; PRAGMA user_version=1;").unwrap();
     drop(conn);
 
     let app = ctx.open().await;
@@ -74,6 +75,22 @@ async fn migration_from_v1_preserves_configuration_and_creates_backup() {
         })
         .count();
     assert_eq!(backups, 1);
+}
+
+#[tokio::test]
+async fn migration_from_v2_adds_default_no_proxy() {
+    let ctx = TestContext::new();
+    let app = ctx.open().await;
+    app.shutdown().await.unwrap();
+    let path = ctx.paths.database_path();
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch("ALTER TABLE settings DROP COLUMN no_proxy; DELETE FROM schema_migrations WHERE version>=3; PRAGMA user_version=2;").unwrap();
+    drop(conn);
+
+    let app = ctx.open().await;
+    let settings = app.service().get_settings().await.unwrap();
+    assert_eq!(settings.no_proxy, "localhost,127.0.0.1,::1");
+    app.shutdown().await.unwrap();
 }
 
 #[tokio::test]
@@ -157,7 +174,18 @@ fn configuration_rejects_unsafe_addresses_and_invalid_ports() {
     }
     let settings = AppSettings {
         diagnostic_url: "https://example.com/path?q=a@b".into(),
+        no_proxy: "localhost, 10.0.0.0/8, *.corp.local".into(),
         ..AppSettings::default()
     };
-    assert!(settings.validate().is_ok());
+    let validated = settings.validate().unwrap();
+    assert_eq!(validated.no_proxy, "localhost,10.0.0.0/8,*.corp.local");
+
+    let bad_no_proxy = AppSettings {
+        no_proxy: "localhost;whoami".into(),
+        ..AppSettings::default()
+    };
+    assert_eq!(
+        bad_no_proxy.validate().unwrap_err().to_public().field,
+        Some("noProxy")
+    );
 }

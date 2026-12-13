@@ -14,7 +14,7 @@ use crate::{
     },
 };
 
-const SCHEMA_VERSION: u32 = 2;
+const SCHEMA_VERSION: u32 = 3;
 const SERVER_COLUMNS: &str = "id, revision, name, host, ssh_port, username, auth_method, key_path, proxy_host, proxy_port, proxy_protocol, remote_port, auto_reconnect, credential_ref, created_at, updated_at";
 const CLEANUP_BATCH: u32 = 20;
 
@@ -212,16 +212,16 @@ impl Storage {
     }
 
     pub async fn load_settings(&self) -> AppResult<AppSettings> {
-        self.0.call(|conn| Ok(conn.query_row("SELECT revision,close_to_tray,proxy_host,proxy_port,proxy_protocol,diagnostic_url FROM settings WHERE singleton_id=1", [], |row| {
-            Ok(AppSettings { revision: row.get(0)?, close_to_tray: row.get(1)?, default_proxy: parse_proxy(row, 2)?, diagnostic_url: row.get(5)? })
+        self.0.call(|conn| Ok(conn.query_row("SELECT revision,close_to_tray,proxy_host,proxy_port,proxy_protocol,diagnostic_url,no_proxy FROM settings WHERE singleton_id=1", [], |row| {
+            Ok(AppSettings { revision: row.get(0)?, close_to_tray: row.get(1)?, default_proxy: parse_proxy(row, 2)?, diagnostic_url: row.get(5)?, no_proxy: row.get(6)? })
         })?)).await
     }
 
     pub(crate) async fn save_settings(&self, mut settings: AppSettings) -> AppResult<AppSettings> {
         self.0.call(move |conn| {
             let next = increment_revision(settings.revision)?;
-            let count = conn.execute("UPDATE settings SET revision=?1,close_to_tray=?2,proxy_host=?3,proxy_port=?4,proxy_protocol=?5,diagnostic_url=?6 WHERE singleton_id=1 AND revision=?7",
-                params![next, settings.close_to_tray, settings.default_proxy.loopback_host, settings.default_proxy.port, protocol_name(settings.default_proxy.protocol), settings.diagnostic_url, settings.revision])?;
+            let count = conn.execute("UPDATE settings SET revision=?1,close_to_tray=?2,proxy_host=?3,proxy_port=?4,proxy_protocol=?5,diagnostic_url=?6,no_proxy=?7 WHERE singleton_id=1 AND revision=?8",
+                params![next, settings.close_to_tray, settings.default_proxy.loopback_host, settings.default_proxy.port, protocol_name(settings.default_proxy.protocol), settings.diagnostic_url, settings.no_proxy, settings.revision])?;
             if count != 1 { return Err(AppError::conflict()); }
             settings.revision = next;
             Ok(settings)
@@ -372,7 +372,7 @@ fn migrate(conn: &mut Connection, path: &std::path::Path, version: u32) -> AppRe
             })?;
         let defaults = AppSettings::default();
         tx.execute(
-            "INSERT INTO settings VALUES (1,?1,?2,?3,?4,?5,?6)",
+            "INSERT INTO settings (singleton_id,revision,close_to_tray,proxy_host,proxy_port,proxy_protocol,diagnostic_url) VALUES (1,?1,?2,?3,?4,?5,?6)",
             params![
                 defaults.revision,
                 defaults.close_to_tray,
@@ -388,18 +388,34 @@ fn migrate(conn: &mut Connection, path: &std::path::Path, version: u32) -> AppRe
         )?;
         tx.pragma_update(None, "user_version", 1)?;
     }
-    tx.execute_batch(include_str!("../migrations/002_host_keys.sql"))
-        .map_err(|_| {
-            AppError::new(
-                ErrorCode::Migration,
-                "The host key database migration failed",
-            )
-        })?;
-    tx.execute(
-        "INSERT INTO schema_migrations VALUES (2,?1)",
-        [timestamp()?],
-    )?;
-    tx.pragma_update(None, "user_version", 2)?;
+    if version < 2 {
+        tx.execute_batch(include_str!("../migrations/002_host_keys.sql"))
+            .map_err(|_| {
+                AppError::new(
+                    ErrorCode::Migration,
+                    "The host key database migration failed",
+                )
+            })?;
+        tx.execute(
+            "INSERT INTO schema_migrations VALUES (2,?1)",
+            [timestamp()?],
+        )?;
+        tx.pragma_update(None, "user_version", 2)?;
+    }
+    if version < 3 {
+        tx.execute_batch(include_str!("../migrations/003_no_proxy.sql"))
+            .map_err(|_| {
+                AppError::new(
+                    ErrorCode::Migration,
+                    "The no_proxy settings migration failed",
+                )
+            })?;
+        tx.execute(
+            "INSERT INTO schema_migrations VALUES (3,?1)",
+            [timestamp()?],
+        )?;
+        tx.pragma_update(None, "user_version", 3)?;
+    }
     tx.commit()?;
     Ok(())
 }

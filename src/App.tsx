@@ -110,7 +110,7 @@ export function App() {
       {notice && <div className={'notice ' + (notice.error ? 'error' : '')} role={notice.error ? 'alert' : 'status'}><span>{notice.text}</span>
         <button className="icon-button" onClick={() => setNotice(null)} aria-label={t.topbar.closeNotice}><CloseIcon size={15} /></button></div>}
       {server ? <>
-        <ConnectionPanel key={server.id} server={server} snapshot={snapshot} busy={busy}
+        <ConnectionPanel key={server.id} server={server} snapshot={snapshot} traffic={store.traffic[server.id]} busy={busy}
           connect={() => void run(() => connect(server))}
           disconnect={() => void run(async () => {
             if (!snapshot?.operationId) return

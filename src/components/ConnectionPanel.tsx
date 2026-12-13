@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useI18n } from '../i18n'
+import type { TrafficSeries } from '../state/store'
 import type { ConnectionSnapshot, Server } from '../types/contracts'
-import { cleanupText, endpoint, failureText, getOutcomeLabel, getStateLabel, isActive, serverEndpoint, timeLabel } from '../utils/format'
+import { cleanupText, endpoint, failureText, formatBytes, formatRate, getOutcomeLabel, getStateLabel, isActive, serverEndpoint, timeLabel } from '../utils/format'
 import {
   ActivityIcon,
   ArrowLeftIcon,
@@ -16,8 +17,24 @@ import {
   TrashIcon,
 } from './Icons'
 
-export function ConnectionPanel({ server, snapshot, busy, connect, disconnect, edit, remove, forget, local, diagnose, commands }:
-  { server: Server; snapshot?: ConnectionSnapshot; busy: boolean; connect: () => void; disconnect: () => void;
+function buildSparklinePoints(values: number[], width: number, height: number, maxVal: number): string {
+  if (values.length === 0) return ''
+  const pad = 2
+  const usableW = width - pad * 2
+  const usableH = height - pad * 2
+  if (values.length === 1) {
+    const y = pad + usableH - (values[0] / maxVal) * usableH
+    return `${pad},${y.toFixed(1)} ${(width - pad).toFixed(1)},${y.toFixed(1)}`
+  }
+  return values.map((v, idx) => {
+    const x = pad + (idx / (values.length - 1)) * usableW
+    const y = pad + usableH - (v / maxVal) * usableH
+    return `${x.toFixed(1)},${y.toFixed(1)}`
+  }).join(' ')
+}
+
+export function ConnectionPanel({ server, snapshot, traffic, busy, connect, disconnect, edit, remove, forget, local, diagnose, commands }:
+  { server: Server; snapshot?: ConnectionSnapshot; traffic?: TrafficSeries; busy: boolean; connect: () => void; disconnect: () => void;
     edit: () => void; remove: () => void; forget: () => void; local: () => void; diagnose: () => void; commands: () => void }) {
   const { locale, t } = useI18n()
   const state = snapshot?.state ?? 'disconnected'
@@ -150,5 +167,42 @@ export function ConnectionPanel({ server, snapshot, busy, connect, disconnect, e
         </div>
       </section>
     </div>
+
+    {connected && (() => {
+      const latest = traffic?.latest
+      const history = traffic?.history ?? []
+      const maxRate = Math.max(1024, ...history.flatMap(item => [item.down, item.up]))
+      const downPoints = buildSparklinePoints(history.map(item => item.down), 180, 40, maxRate)
+      const upPoints = buildSparklinePoints(history.map(item => item.up), 180, 40, maxRate)
+      return (
+        <section className="panel traffic-panel">
+          <div className="panel-heading">
+            <h2 className="panel-title"><ActivityIcon size={15} />{t.connection.trafficTitle}</h2>
+            <span className="proto-badge mono">{t.connection.activeChannels}: {latest?.activeChannels ?? 0}</span>
+          </div>
+          <div className="traffic-body">
+            <div className="traffic-stats">
+              <div className="traffic-stat">
+                <span>{t.connection.downloadRate}</span>
+                <strong className="mono traffic-down">{formatRate(latest?.rateDownBps ?? 0)}</strong>
+              </div>
+              <div className="traffic-stat">
+                <span>{t.connection.uploadRate}</span>
+                <strong className="mono traffic-up">{formatRate(latest?.rateUpBps ?? 0)}</strong>
+              </div>
+              <div className="traffic-stat">
+                <span>{t.connection.totalTraffic}</span>
+                <strong className="mono">↓ {formatBytes(latest?.bytesDown ?? '0')} · ↑ {formatBytes(latest?.bytesUp ?? '0')}</strong>
+              </div>
+            </div>
+            <svg className="traffic-sparkline" viewBox="0 0 180 40" role="img" aria-label={t.connection.trafficSparklineAria}>
+              <line x1="2" y1="38" x2="178" y2="38" className="sparkline-baseline" />
+              {upPoints && <polyline fill="none" className="sparkline-up" points={upPoints} />}
+              {downPoints && <polyline fill="none" className="sparkline-down" points={downPoints} />}
+            </svg>
+          </div>
+        </section>
+      )
+    })()}
   </>
 }

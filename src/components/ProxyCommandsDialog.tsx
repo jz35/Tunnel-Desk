@@ -4,9 +4,12 @@ import { useI18n } from '../i18n'
 import type { ProxyCommands } from '../types/contracts'
 import { Dialog } from './Dialog'
 
+type CommandTab = 'bash' | 'fish' | 'tools'
+
 export function ProxyCommandsDialog({ serverId, close }: { serverId: string; close: () => void }) {
   const { locale, t } = useI18n()
   const [commands, setCommands] = useState<ProxyCommands | null>(null)
+  const [tab, setTab] = useState<CommandTab>('bash')
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
@@ -21,10 +24,41 @@ export function ProxyCommandsDialog({ serverId, close }: { serverId: string; clo
     try { await desktop.copy(text); setMessage(t.proxyCommands.copiedNotice) }
     catch { setError(t.proxyCommands.copyFailedError) }
   }
+  const blocks = !commands ? [] : tab === 'bash'
+    ? [[t.proxyCommands.enable, commands.enable], [t.proxyCommands.check, commands.check], [t.proxyCommands.clear, commands.clear]] as const
+    : tab === 'fish'
+      ? [[t.proxyCommands.enable, commands.fishEnable], [t.proxyCommands.check, commands.check], [t.proxyCommands.clear, commands.fishClear]] as const
+      : [
+          [t.proxyCommands.gitCommand, commands.gitCommand],
+          [t.proxyCommands.pipCommand, commands.pipCommand],
+          [t.proxyCommands.dockerHint, commands.dockerHint],
+          [t.proxyCommands.huggingfaceHint, commands.huggingfaceHint],
+        ] as const
   return <Dialog title={t.proxyCommands.title} close={close}>
     <p className="muted">{t.proxyCommands.description}</p>
+    {commands && <>
+      <div className="segmented-tabs" role="tablist" aria-label={t.proxyCommands.title}>
+        {([
+          ['bash', t.proxyCommands.tabBash],
+          ['fish', t.proxyCommands.tabFish],
+          ['tools', t.proxyCommands.tabTools],
+        ] as const).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={tab === key}
+            className={'segmented-tab' + (tab === key ? ' is-active' : '')}
+            onClick={() => setTab(key)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <p className="field-hint mono">{t.proxyCommands.noProxyNote(commands.noProxy)}</p>
+    </>}
     {!commands && !error && <p>{t.proxyCommands.generating}</p>}
-    {commands && ([[t.proxyCommands.enable, commands.enable], [t.proxyCommands.check, commands.check], [t.proxyCommands.clear, commands.clear]] as const).map(([label, command]) =>
+    {blocks.map(([label, command]) =>
       <section className="command-block" key={label}><div className="panel-heading"><h3>{label}</h3>
         <button className="secondary" onClick={() => void copy(command)} aria-label={t.proxyCommands.copyAria(label)}>{t.common.copy}</button>
       </div><pre>{command}</pre></section>)}

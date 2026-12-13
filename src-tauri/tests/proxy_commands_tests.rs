@@ -1,6 +1,6 @@
 use tunneldesk::{
     models::ProxyProtocol,
-    proxy_commands::{generate, generate_with_target},
+    proxy_commands::{generate, generate_with_options, generate_with_target},
 };
 
 #[test]
@@ -50,5 +50,68 @@ fn validates_port_and_quotes_target() {
         command
             .check
             .ends_with("-- 'https://test.invalid/a'\\'';id'")
+    );
+}
+
+#[test]
+fn generates_fish_and_tool_templates_with_custom_no_proxy() {
+    let bundle = generate_with_options(
+        ProxyProtocol::Http,
+        17893,
+        "https://example.com/",
+        " localhost , *.internal.net, 10.0.0.0/8 ",
+    )
+    .unwrap();
+    assert_eq!(bundle.no_proxy, "localhost,*.internal.net,10.0.0.0/8");
+    assert!(
+        bundle
+            .enable
+            .contains("export NO_PROXY='localhost,*.internal.net,10.0.0.0/8'")
+    );
+    assert!(bundle.fish_enable.starts_with("set -e all_proxy ALL_PROXY\n"));
+    assert!(
+        bundle
+            .fish_enable
+            .contains("set -gx HTTPS_PROXY 'http://127.0.0.1:17893'")
+    );
+    assert!(
+        bundle
+            .fish_enable
+            .contains("set -gx no_proxy 'localhost,*.internal.net,10.0.0.0/8'")
+    );
+    assert_eq!(
+        bundle.fish_clear,
+        "set -e http_proxy https_proxy HTTP_PROXY HTTPS_PROXY all_proxy ALL_PROXY no_proxy NO_PROXY"
+    );
+    assert!(
+        bundle
+            .git_command
+            .contains("git -c http.proxy='http://127.0.0.1:17893'")
+    );
+    assert!(
+        bundle
+            .pip_command
+            .contains("--proxy 'http://127.0.0.1:17893'")
+    );
+    assert!(bundle.docker_hint.contains("--build-arg no_proxy='localhost,*.internal.net,10.0.0.0/8'"));
+    assert!(bundle.huggingface_hint.contains("https_proxy='http://127.0.0.1:17893'"));
+
+    assert!(
+        generate_with_options(
+            ProxyProtocol::Http,
+            17893,
+            "https://example.com/",
+            "localhost;rm -rf /",
+        )
+        .is_err()
+    );
+    assert!(
+        generate_with_options(
+            ProxyProtocol::Http,
+            17893,
+            "https://example.com/",
+            "localhost'bad",
+        )
+        .is_err()
     );
 }
