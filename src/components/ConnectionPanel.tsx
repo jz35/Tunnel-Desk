@@ -97,6 +97,11 @@ export function ConnectionPanel({ server, snapshot, traffic, busy, connect, disc
             <span className="proto-badge">SSH</span>
           </div>
           <strong>{endpoint(server.host, server.sshPort)}</strong>
+          {server.jumpHost && (
+            <small className="mono route-sub">
+              {t.connection.viaJump(`${server.jumpHost.username}@${endpoint(server.jumpHost.host, server.jumpHost.sshPort)}`)}
+            </small>
+          )}
         </li>
         <li className="route-connector" aria-hidden="true"><ArrowLeftIcon size={16} /></li>
         <li className="route-node">
@@ -139,6 +144,7 @@ export function ConnectionPanel({ server, snapshot, traffic, busy, connect, disc
         </div>
         <dl>
           <div><dt>{t.connection.authMethod}</dt><dd>{server.authMethod === 'privateKey' ? t.connection.authPrivateKey : server.authMethod === 'agent' ? t.connection.authAgent : t.connection.authPassword}</dd></div>
+          {server.jumpHost && <div><dt>{t.connection.jumpHost}</dt><dd className="mono">{server.jumpHost.username}@{endpoint(server.jumpHost.host, server.jumpHost.sshPort)}</dd></div>}
           <div><dt>{t.connection.autoReconnect}</dt><dd>{server.autoReconnect ? t.common.on : t.common.off}</dd></div>
           {connected && <div><dt>{t.connection.duration}</dt><dd className="mono">{t.connection.durationSeconds(elapsed || 0)}</dd></div>}
           <div><dt>{t.connection.savedCredential}</dt><dd>{server.hasSavedCredential ? t.common.yes : t.common.no}</dd></div>

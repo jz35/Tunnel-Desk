@@ -94,6 +94,8 @@ export interface Messages {
     totalTraffic: string
     activeChannels: string
     trafficSparklineAria: string
+    jumpHost: string
+    viaJump: (target: string) => string
   }
   activity: {
     title: string
@@ -138,6 +140,14 @@ export interface Messages {
     detectingProxies: string
     noProxiesFound: string
     detectFailedFallback: string
+    enableJumpHost: string
+    jumpHost: string
+    jumpPort: string
+    jumpUsername: string
+    jumpAuthMethod: string
+    jumpKeyPath: string
+    jumpHint: string
+    chooseJumpKeyTitle: string
   }
   credentialDialog: {
     title: (name: string) => string
@@ -256,6 +266,8 @@ export interface Messages {
   validation: {
     missingServerFields: string
     missingKeyPath: string
+    missingJumpFields: string
+    missingJumpKeyPath: string
     missingProxyHost: string
     missingDefaultProxyHost: string
     invalidDiagnosticUrl: string
@@ -264,6 +276,7 @@ export interface Messages {
     portRange: (label: string, min: number) => string
     portLabels: {
       sshPort: string
+      jumpSshPort: string
       localProxyPort: string
       remotePort: string
       defaultProxyPort: string
@@ -373,6 +386,8 @@ export const messages: Record<Locale, Messages> = {
       totalTraffic: '累计流量',
       activeChannels: '活跃通道',
       trafficSparklineAria: '隧道实时吞吐趋势图',
+      jumpHost: '跳板机',
+      viaJump: target => `经 ${target}`,
     },
     activity: {
       title: '最近活动',
@@ -417,6 +432,14 @@ export const messages: Record<Locale, Messages> = {
       detectingProxies: '探测中…',
       noProxiesFound: '未在常见回环端口探测到代理，请手动填写端口。',
       detectFailedFallback: '本机代理探测失败。',
+      enableJumpHost: '通过跳板机连接 (ProxyJump)',
+      jumpHost: '跳板机地址',
+      jumpPort: '跳板机端口',
+      jumpUsername: '跳板机用户名',
+      jumpAuthMethod: '跳板机认证方式',
+      jumpKeyPath: '跳板机私钥路径',
+      jumpHint: '跳板机支持系统 ssh-agent 或无口令私钥，适合堡垒机与内网多跳场景。',
+      chooseJumpKeyTitle: '选择跳板机 SSH 私钥',
     },
     credentialDialog: {
       title: name => `连接 ${name}`,
@@ -539,6 +562,8 @@ export const messages: Record<Locale, Messages> = {
     validation: {
       missingServerFields: '请填写服务器名称、地址和用户名。',
       missingKeyPath: '请选择或填写 SSH 私钥路径。',
+      missingJumpFields: '请填写跳板机地址和用户名。',
+      missingJumpKeyPath: '请选择或填写跳板机 SSH 私钥路径。',
       missingProxyHost: '请填写本机代理地址。',
       missingDefaultProxyHost: '请填写默认代理地址。',
       invalidDiagnosticUrl: '请输入有效的 HTTPS 诊断地址。',
@@ -547,6 +572,7 @@ export const messages: Record<Locale, Messages> = {
       portRange: (label, min) => `${label}须在 ${min}–65535 之间。`,
       portLabels: {
         sshPort: 'SSH 端口',
+        jumpSshPort: '跳板机 SSH 端口',
         localProxyPort: '本机代理端口',
         remotePort: '远端监听端口',
         defaultProxyPort: '默认代理端口',
@@ -721,6 +747,8 @@ export const messages: Record<Locale, Messages> = {
       totalTraffic: 'Total Transferred',
       activeChannels: 'Active Channels',
       trafficSparklineAria: 'Tunnel throughput sparkline',
+      jumpHost: 'Jump Host',
+      viaJump: target => `via ${target}`,
     },
     activity: {
       title: 'Recent Activity',
@@ -765,6 +793,14 @@ export const messages: Record<Locale, Messages> = {
       detectingProxies: 'Scanning…',
       noProxiesFound: 'No common local proxy ports responded. Enter your proxy port manually.',
       detectFailedFallback: 'Local proxy detection failed.',
+      enableJumpHost: 'Connect via Jump Host (ProxyJump)',
+      jumpHost: 'Jump Host',
+      jumpPort: 'Jump Port',
+      jumpUsername: 'Jump Username',
+      jumpAuthMethod: 'Jump Auth Method',
+      jumpKeyPath: 'Jump Private Key Path',
+      jumpHint: 'Jump hosts support local ssh-agent or an unencrypted private key for bastion access.',
+      chooseJumpKeyTitle: 'Select Jump Host SSH Private Key',
     },
     credentialDialog: {
       title: name => `Connect to ${name}`,
@@ -887,6 +923,8 @@ export const messages: Record<Locale, Messages> = {
     validation: {
       missingServerFields: 'Please enter the server name, host, and username.',
       missingKeyPath: 'Please select or enter an SSH private key path.',
+      missingJumpFields: 'Please enter the jump host and username.',
+      missingJumpKeyPath: 'Please select or enter the jump host private key path.',
       missingProxyHost: 'Please enter a local proxy host.',
       missingDefaultProxyHost: 'Please enter a default proxy host.',
       invalidDiagnosticUrl: 'Please enter a valid HTTPS diagnostic URL.',
@@ -895,6 +933,7 @@ export const messages: Record<Locale, Messages> = {
       portRange: (label, min) => `${label} must be an integer between ${min} and 65535.`,
       portLabels: {
         sshPort: 'SSH port',
+        jumpSshPort: 'Jump SSH port',
         localProxyPort: 'Local proxy port',
         remotePort: 'Remote listen port',
         defaultProxyPort: 'Default proxy port',

@@ -54,3 +54,29 @@ it('supports system ssh-agent authentication without requiring key path or store
     { kind: 'keep' },
   ))
 })
+
+it('configures an optional ProxyJump bastion host', async () => {
+  const save = vi.fn(async () => {})
+  render(<ServerEditor defaults={server.proxy} active={false} close={vi.fn()} save={save} />)
+  fireEvent.change(screen.getByLabelText('服务器名称'), { target: { value: 'Cluster GPU' } })
+  fireEvent.change(screen.getByLabelText('SSH 地址'), { target: { value: '10.0.1.9' } })
+  fireEvent.change(screen.getByLabelText('用户名'), { target: { value: 'researcher' } })
+  fireEvent.change(screen.getByLabelText('认证方式'), { target: { value: 'agent' } })
+  fireEvent.click(screen.getByLabelText('通过跳板机连接 (ProxyJump)'))
+  fireEvent.change(screen.getByLabelText('跳板机地址'), { target: { value: 'bastion.example' } })
+  fireEvent.change(screen.getByLabelText('跳板机端口'), { target: { value: '2222' } })
+  fireEvent.change(screen.getByLabelText('跳板机用户名'), { target: { value: 'jump' } })
+  fireEvent.click(screen.getByRole('button', { name: '保存服务器' }))
+  await waitFor(() => expect(save).toHaveBeenCalledWith(
+    expect.objectContaining({
+      jumpHost: {
+        host: 'bastion.example',
+        sshPort: 2222,
+        username: 'jump',
+        authMethod: 'agent',
+        keyPath: null,
+      },
+    }),
+    { kind: 'keep' },
+  ))
+})

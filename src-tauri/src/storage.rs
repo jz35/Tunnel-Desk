@@ -9,13 +9,13 @@ use crate::{
     error::{AppError, AppResult, ErrorCode},
     host_keys::{Endpoint, HostKey},
     models::{
-        AppSettings, AuthMethod, ProxyConfig, ProxyProtocol, Revision, ServerDraft, ServerId,
-        ServerRecord, ServerView,
+        AppSettings, AuthMethod, JumpHostConfig, ProxyConfig, ProxyProtocol, Revision, ServerDraft,
+        ServerId, ServerRecord, ServerView,
     },
 };
 
-const SCHEMA_VERSION: u32 = 4;
-const SERVER_COLUMNS: &str = "id, revision, name, host, ssh_port, username, auth_method, key_path, proxy_host, proxy_port, proxy_protocol, remote_port, auto_reconnect, credential_ref, created_at, updated_at";
+const SCHEMA_VERSION: u32 = 5;
+const SERVER_COLUMNS: &str = "id, revision, name, host, ssh_port, username, auth_method, key_path, proxy_host, proxy_port, proxy_protocol, remote_port, auto_reconnect, credential_ref, created_at, updated_at, jump_host, jump_port, jump_username, jump_auth_method, jump_key_path";
 const CLEANUP_BATCH: u32 = 20;
 
 type Job<T> = Box<dyn FnOnce(&mut T) + Send>;
@@ -174,14 +174,36 @@ impl Storage {
                 Some(revision) => increment_revision(revision)?,
                 None => 1,
             };
-            let values = params![id.to_string(), revision, draft.name, draft.host, draft.ssh_port, draft.username,
-                auth_name(draft.auth_method), draft.key_path.as_ref().and_then(|path| path.to_str()), draft.proxy.loopback_host,
-                draft.proxy.port, protocol_name(draft.proxy.protocol), draft.remote_port, draft.auto_reconnect,
-                credential_ref.map(|r| r.to_string()), created_at, now];
+            let values = params![
+                id.to_string(),
+                revision,
+                draft.name,
+                draft.host,
+                draft.ssh_port,
+                draft.username,
+                auth_name(draft.auth_method),
+                draft.key_path.as_ref().and_then(|path| path.to_str()),
+                draft.proxy.loopback_host,
+                draft.proxy.port,
+                protocol_name(draft.proxy.protocol),
+                draft.remote_port,
+                draft.auto_reconnect,
+                credential_ref.map(|r| r.to_string()),
+                created_at,
+                now,
+                draft.jump_host.as_ref().map(|jump| jump.host.as_str()),
+                draft.jump_host.as_ref().map(|jump| jump.ssh_port),
+                draft.jump_host.as_ref().map(|jump| jump.username.as_str()),
+                draft.jump_host.as_ref().map(|jump| auth_name(jump.auth_method)),
+                draft
+                    .jump_host
+                    .as_ref()
+                    .and_then(|jump| jump.key_path.as_ref().and_then(|path| path.to_str()))
+            ];
             if expected.is_some() {
-                tx.execute("UPDATE servers SET revision=?2,name=?3,host=?4,ssh_port=?5,username=?6,auth_method=?7,key_path=?8,proxy_host=?9,proxy_port=?10,proxy_protocol=?11,remote_port=?12,auto_reconnect=?13,credential_ref=?14,created_at=?15,updated_at=?16 WHERE id=?1", values)?;
+                tx.execute("UPDATE servers SET revision=?2,name=?3,host=?4,ssh_port=?5,username=?6,auth_method=?7,key_path=?8,proxy_host=?9,proxy_port=?10,proxy_protocol=?11,remote_port=?12,auto_reconnect=?13,credential_ref=?14,created_at=?15,updated_at=?16,jump_host=?17,jump_port=?18,jump_username=?19,jump_auth_method=?20,jump_key_path=?21 WHERE id=?1", values)?;
             } else {
-                tx.execute(&format!("INSERT INTO servers ({SERVER_COLUMNS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)"), values)?;
+                tx.execute(&format!("INSERT INTO servers ({SERVER_COLUMNS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21)"), values)?;
             }
             if old_ref != credential_ref {
                 if let Some(new_ref) = credential_ref {
@@ -430,6 +452,20 @@ fn migrate(conn: &mut Connection, path: &std::path::Path, version: u32) -> AppRe
         )?;
         tx.pragma_update(None, "user_version", 4)?;
     }
+    if version < 5 {
+        tx.execute_batch(include_str!("../migrations/005_jump_host.sql"))
+            .map_err(|_| {
+                AppError::new(
+                    ErrorCode::Migration,
+                    "The jump host database migration failed",
+                )
+            })?;
+        tx.execute(
+            "INSERT INTO schema_migrations VALUES (5,?1)",
+            [timestamp()?],
+        )?;
+        tx.pragma_update(None, "user_version", 5)?;
+    }
     tx.commit()?;
     Ok(())
 }
@@ -494,6 +530,7 @@ fn parse_server(row: &Row<'_>) -> rusqlite::Result<ServerRecord> {
                 username: row.get(5)?,
                 auth_method,
                 key_path: row.get::<_, Option<String>>(7)?.map(PathBuf::from),
+                jump_host: parse_jump_host(row, 16)?,
                 proxy: parse_proxy(row, 8)?,
                 remote_port: row.get(11)?,
                 auto_reconnect: row.get(12)?,
@@ -504,6 +541,32 @@ fn parse_server(row: &Row<'_>) -> rusqlite::Result<ServerRecord> {
         },
         credential_ref,
     })
+}
+
+fn parse_jump_host(row: &Row<'_>, start: usize) -> rusqlite::Result<Option<JumpHostConfig>> {
+    let host: Option<String> = row.get(start)?;
+    let port: Option<u16> = row.get(start + 1)?;
+    let username: Option<String> = row.get(start + 2)?;
+    let auth_method: Option<String> = row.get(start + 3)?;
+    let key_path: Option<String> = row.get(start + 4)?;
+    match (host, port, username, auth_method) {
+        (None, None, None, None) if key_path.is_none() => Ok(None),
+        (Some(host), Some(ssh_port), Some(username), Some(auth)) => {
+            let auth_method = match auth.as_str() {
+                "privateKey" => AuthMethod::PrivateKey,
+                "agent" => AuthMethod::Agent,
+                _ => return Err(invalid_column(start + 3)),
+            };
+            Ok(Some(JumpHostConfig {
+                host,
+                ssh_port,
+                username,
+                auth_method,
+                key_path: key_path.map(PathBuf::from),
+            }))
+        }
+        _ => Err(invalid_column(start)),
+    }
 }
 
 fn parse_proxy(row: &Row<'_>, start: usize) -> rusqlite::Result<ProxyConfig> {

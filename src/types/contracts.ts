@@ -1,10 +1,18 @@
 export type Protocol = 'http' | 'socks5'
 export type AuthMethod = 'password' | 'privateKey' | 'agent'
+export type JumpHostAuthMethod = 'privateKey' | 'agent'
 export type ProxyConfig = { loopbackHost: string; port: number; protocol: Protocol }
 export type DetectedProxy = ProxyConfig & { label: string }
+export type JumpHostConfig = {
+  host: string
+  sshPort: number
+  username: string
+  authMethod: JumpHostAuthMethod
+  keyPath: string | null
+}
 export type ServerDraft = {
   name: string; host: string; sshPort: number; username: string; authMethod: AuthMethod
-  keyPath: string | null; proxy: ProxyConfig; remotePort: number; autoReconnect: boolean
+  keyPath: string | null; jumpHost: JumpHostConfig | null; proxy: ProxyConfig; remotePort: number; autoReconnect: boolean
 }
 export type Server = ServerDraft & { id: string; revision: number; hasSavedCredential: boolean }
 export type Settings = { revision: number; closeToTray: boolean; defaultProxy: ProxyConfig; diagnosticUrl: string; noProxy: string }
@@ -47,7 +55,13 @@ export type TrafficMetrics = {
   serverId: string; operationId: string; bytesUp: string; bytesDown: string
   rateUpBps: number; rateDownBps: number; activeChannels: number; sampledAt: string
 }
+export type JumpHostSuggestion = {
+  host: string
+  sshPort: number
+  username: string | null
+  keyPath: string | null
+}
 export type SshConfigEntry = {
   alias: string; host: string; sshPort: number; username: string | null
-  keyPath: string | null; proxyJump: string | null; alreadyExists: boolean
+  keyPath: string | null; proxyJump: string | null; jumpSuggestion: JumpHostSuggestion | null; alreadyExists: boolean
 }

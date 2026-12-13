@@ -1,6 +1,6 @@
 import type { Bootstrap, ConnectionSnapshot, Server } from '../types/contracts'
 export const server: Server = { id: 'one', revision: 1, name: '测试服务器', host: 'server.test', username: 'test', sshPort: 22,
-  authMethod: 'password', keyPath: null, proxy: { loopbackHost: '127.0.0.1', port: 7892, protocol: 'http' },
+  authMethod: 'password', keyPath: null, jumpHost: null, proxy: { loopbackHost: '127.0.0.1', port: 7892, protocol: 'http' },
   remotePort: 17893, autoReconnect: true, hasSavedCredential: false }
 export const idle: ConnectionSnapshot = { serverId: server.id, operationId: null, seq: '0', attemptId: 0,
   state: 'disconnected', health: 'unknown', healthStale: false, pendingHostKey: null, connectedAt: null,

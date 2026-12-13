@@ -14,7 +14,7 @@ use crate::{
 
 const CONFIRMATION_TIMEOUT: Duration = Duration::from_secs(120);
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Endpoint {
     pub host: String,
     pub port: u16,

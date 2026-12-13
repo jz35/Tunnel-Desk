@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { describeError, desktop } from '../api/desktop'
 import { useI18n } from '../i18n'
-import type { CredentialUpdate, DetectedProxy, ProxyConfig, Server, ServerDraft } from '../types/contracts'
+import type { CredentialUpdate, DetectedProxy, JumpHostConfig, ProxyConfig, Server, ServerDraft } from '../types/contracts'
 import { validateDraft } from '../utils/validation'
 import { Dialog } from './Dialog'
 
@@ -10,11 +10,11 @@ type Props = { server?: Server; defaults: ProxyConfig; active: boolean; close: (
   save: (draft: ServerDraft, update: CredentialUpdate) => Promise<void> }
 function initialDraft(server: Server | undefined, proxy: ProxyConfig): ServerDraft {
   if (server) {
-    const { name, host, sshPort, username, authMethod, keyPath, remotePort, autoReconnect } = server
-    return { name, host, sshPort, username, authMethod, keyPath, remotePort, autoReconnect, proxy: server.proxy }
+    const { name, host, sshPort, username, authMethod, keyPath, jumpHost, remotePort, autoReconnect } = server
+    return { name, host, sshPort, username, authMethod, keyPath, jumpHost, remotePort, autoReconnect, proxy: server.proxy }
   }
   return { name: '', host: '', sshPort: 22, username: '', authMethod: 'privateKey',
-    keyPath: null, proxy, remotePort: 17892, autoReconnect: true }
+    keyPath: null, jumpHost: null, proxy, remotePort: 17892, autoReconnect: true }
 }
 
 export function ServerEditor({ server, defaults, active, close, save }: Props) {
@@ -28,6 +28,8 @@ export function ServerEditor({ server, defaults, active, close, save }: Props) {
   const [error, setError] = useState<string | null>(null)
   const change = <K extends keyof ServerDraft>(key: K, value: ServerDraft[K]) => set(old => ({ ...old, [key]: value }))
   const setProxy = (patch: Partial<ProxyConfig>) => set(old => ({ ...old, proxy: { ...old.proxy, ...patch } }))
+  const setJump = (patch: Partial<JumpHostConfig>) => set(old => old.jumpHost ? ({ ...old, jumpHost: { ...old.jumpHost, ...patch } }) : old)
+  const toggleJump = (enabled: boolean) => change('jumpHost', enabled ? (draft.jumpHost ?? { host: '', sshPort: 22, username: '', authMethod: 'agent', keyPath: null }) : null)
   async function submit(event: FormEvent) {
     event.preventDefault()
     setError(null)
@@ -43,10 +45,10 @@ export function ServerEditor({ server, defaults, active, close, save }: Props) {
     try { await save(input, update) } catch (err) { setError(describeError(err, t.serverEditor.saveFailedFallback, locale)) }
     finally { setBusy(false) }
   }
-  async function chooseKey() {
+  async function chooseKey(onChoose: (path: string) => void, title: string) {
     try {
-      const path = await desktop.chooseKey(t.serverEditor.chooseKeyTitle)
-      if (typeof path === 'string') change('keyPath', path)
+      const path = await desktop.chooseKey(title)
+      if (typeof path === 'string') onChoose(path)
     } catch { setError(t.serverEditor.chooseKeyError) }
   }
   async function detectProxies() {
@@ -75,9 +77,28 @@ export function ServerEditor({ server, defaults, active, close, save }: Props) {
         </div>
         {draft.authMethod === 'privateKey' && <label>{t.serverEditor.privateKeyPath}
           <span className="input-row"><input value={draft.keyPath ?? ''} onChange={e => change('keyPath', e.target.value)} />
-            <button className="secondary" type="button" onClick={() => void chooseKey()}>{t.common.choose}</button></span>
+            <button className="secondary" type="button" onClick={() => void chooseKey(path => change('keyPath', path), t.serverEditor.chooseKeyTitle)}>{t.common.choose}</button></span>
         </label>}
         {draft.authMethod === 'agent' && <p className="field-hint">{t.serverEditor.agentHint}</p>}
+        <label className="checkbox"><input type="checkbox" checked={draft.jumpHost !== null} onChange={e => toggleJump(e.target.checked)} /> {t.serverEditor.enableJumpHost}</label>
+        {draft.jumpHost && <div className="jump-host-box">
+          <div className="fields address-fields">
+            <label>{t.serverEditor.jumpHost}<input required value={draft.jumpHost.host} onChange={e => setJump({ host: e.target.value })} placeholder={t.serverEditor.sshHostPlaceholder} /></label>
+            <label>{t.serverEditor.jumpPort}<input required type="number" min="1" max="65535" value={draft.jumpHost.sshPort || ''} onChange={e => setJump({ sshPort: e.target.valueAsNumber })} /></label>
+          </div>
+          <div className="fields">
+            <label>{t.serverEditor.jumpUsername}<input required value={draft.jumpHost.username} onChange={e => setJump({ username: e.target.value })} /></label>
+            <label>{t.serverEditor.jumpAuthMethod}<select value={draft.jumpHost.authMethod} onChange={e => {
+              const next = e.target.value === 'privateKey' ? 'privateKey' : 'agent'
+              setJump({ authMethod: next, keyPath: null })
+            }}><option value="agent">{t.connection.authAgent}</option><option value="privateKey">{t.connection.authPrivateKey}</option></select></label>
+          </div>
+          {draft.jumpHost.authMethod === 'privateKey' && <label>{t.serverEditor.jumpKeyPath}
+            <span className="input-row"><input value={draft.jumpHost.keyPath ?? ''} onChange={e => setJump({ keyPath: e.target.value })} />
+              <button className="secondary" type="button" onClick={() => void chooseKey(path => setJump({ keyPath: path }), t.serverEditor.chooseJumpKeyTitle)}>{t.common.choose}</button></span>
+          </label>}
+          <p className="field-hint">{t.serverEditor.jumpHint}</p>
+        </div>}
         <div className="fields">
           <label>{t.serverEditor.localProxyHost}<input required value={draft.proxy.loopbackHost} onChange={e => setProxy({ loopbackHost: e.target.value })} /></label>
           <label>{t.serverEditor.localProxyPort}<input required type="number" min="1" max="65535" value={draft.proxy.port || ''} onChange={e => setProxy({ port: e.target.valueAsNumber })} /></label>

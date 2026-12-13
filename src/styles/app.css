@@ -508,6 +508,21 @@ p { line-height: 1.55; }
   color: var(--ink);
   overflow-wrap: anywhere;
 }
+.route-sub {
+  display: block;
+  margin-top: 3px;
+  font-size: 0.74rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.jump-host-box {
+  margin-top: 4px;
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel-subtle);
+}
 
 .route-connector {
   display: flex;

@@ -135,6 +135,7 @@ pub fn new_server(update: CredentialUpdate) -> SaveServerInput {
             username: "tester".into(),
             auth_method: AuthMethod::Password,
             key_path: None,
+            jump_host: None,
             proxy: ProxyConfig::default(),
             remote_port: 17892,
             auto_reconnect: true,

@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **ProxyJump / Bastion tunneling**: Connect through an SSH jump host (`direct-tcpip` channel) with independent TOFU host-key verification and `ssh-agent` or private-key authentication, plus UI configuration and `ProxyJump` resolution in `~/.ssh/config` import.
+- **System `ssh-agent` authentication**: Passwordless authentication via `SSH_AUTH_SOCK` (macOS/Linux) and Windows OpenSSH named pipe (`\\.\pipe\openssh-ssh-agent`).
+- **One-click `~/.ssh/config` import**: Safe OpenSSH config parser (`Host`, `HostName`, `Port`, `User`, `IdentityFile`, `ProxyJump`, recursive `Include` with depth/cycle guards) and batch import modal.
+- **Live tunnel traffic observability**: Zero-inspection atomic upload/download byte counters and active channel tracking pushed every 1s with an inline SVG throughput sparkline.
+- **Local proxy port auto-detection**: Fast loopback probing for common proxy ports (Clash/Mihomo, v2rayN, Surge, Shadowsocks) during server setup and settings configuration.
+- **Expanded proxy templates & `NO_PROXY`**: Custom `NO_PROXY` bypass list persisted in SQLite (`v3`) plus Fish shell, Git, pip, Docker, and HuggingFace command snippets.
+- **Public roadmap & contributor docs**: Added `docs/good-first-issues.md` and roadmap links in READMEs.
+
 ## [0.2.0] - 2026-12-11
 
 ### Added

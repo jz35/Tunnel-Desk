@@ -1,5 +1,7 @@
 use std::{
+    collections::HashMap,
     net::SocketAddr,
+    path::PathBuf,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -24,7 +26,7 @@ use crate::{
     error::{AppError, AppResult, ErrorCode, FailureStage},
     events::{ConnectionState, DisconnectReport, Health, TrafficSnapshot},
     host_keys::{Endpoint, HostKey, HostKeyContext, cancelled},
-    models::{AuthMethod, ProxyProtocol, SecretString, ServerDraft, ServerRecord},
+    models::{AuthMethod, JumpHostConfig, ProxyProtocol, SecretString, ServerDraft, ServerRecord},
     server_service::ServerService,
     ssh::{Authentication, HostKeyVerifier, KeyReadError, SshSession, read_private_key},
 };
@@ -56,7 +58,7 @@ pub(crate) async fn run(
             return;
         }
     };
-    let operation_key = Mutex::new(None);
+    let operation_key = Mutex::new(HashMap::new());
     let mut retries = 0usize;
     loop {
         let stop = operation.stop.child_token();
@@ -114,7 +116,7 @@ struct Attempt<'a> {
     context: HostKeyContext,
     draft: &'a ServerDraft,
     stop: &'a CancellationToken,
-    operation_key: &'a Mutex<Option<HostKey>>,
+    operation_key: &'a Mutex<HashMap<Endpoint, HostKey>>,
 }
 
 impl Attempt<'_> {
@@ -132,6 +134,10 @@ impl Attempt<'_> {
                 let stage = match error.code {
                     ErrorCode::HostKeyChanged | ErrorCode::HostKeyRejected | ErrorCode::HostKeyConfirmationExpired
                     | ErrorCode::HostKeyConfirmationRequired => FailureStage::HostKey,
+                    ErrorCode::AgentUnavailable
+                    | ErrorCode::SshAuthentication
+                    | ErrorCode::PrivateKeyInvalid
+                    | ErrorCode::CredentialMissing => FailureStage::Authenticate,
                     _ => FailureStage::SshConnect,
                 };
                 (stage, error)
@@ -191,15 +197,18 @@ impl Attempt<'_> {
         self.service.tunnels.phase(self.context, phase, None);
     }
 
-    async fn open(&self, target: SocketAddr) -> AppResult<SshSession> {
-        let endpoint = Endpoint {
-            host: self.draft.host.clone(),
-            port: self.draft.ssh_port,
-        };
+    fn build_verifier(
+        &self,
+        endpoint: Endpoint,
+    ) -> (
+        HostKeyVerifier,
+        watch::Receiver<bool>,
+        tokio::sync::oneshot::Receiver<HostKey>,
+    ) {
         let service = self.service.clone();
         let context = self.context;
         let verify_stop = self.stop.clone();
-        let previous_key = self.operation_key.lock().unwrap().clone();
+        let previous_key = self.operation_key.lock().unwrap().get(&endpoint).cloned();
         let (remember_key, remembered_key) = tokio::sync::oneshot::channel();
         let (waiting, waiting_rx) = watch::channel(false);
         let verify: HostKeyVerifier = Box::new(move |key| {
@@ -233,16 +242,63 @@ impl Attempt<'_> {
                 Ok(())
             })
         });
+        (verify, waiting_rx, remembered_key)
+    }
+
+    async fn open(&self, target: SocketAddr) -> AppResult<SshSession> {
+        let target_endpoint = Endpoint {
+            host: self.draft.host.clone(),
+            port: self.draft.ssh_port,
+        };
+        let (target_verify, target_waiting_rx, mut target_remembered) =
+            self.build_verifier(target_endpoint.clone());
+
+        if let Some(jump) = &self.draft.jump_host {
+            let jump_endpoint = Endpoint {
+                host: jump.host.clone(),
+                port: jump.ssh_port,
+            };
+            let (jump_verify, jump_waiting_rx, mut jump_remembered) =
+                self.build_verifier(jump_endpoint.clone());
+            let jump_auth = build_jump_auth(jump).await?;
+            let result = SshSession::open_via_jump(
+                (&jump.host, jump.ssh_port),
+                &jump.username,
+                jump_auth,
+                jump_verify,
+                jump_waiting_rx,
+                (&self.draft.host, self.draft.ssh_port),
+                target,
+                self.stop.clone(),
+                target_verify,
+                target_waiting_rx,
+            )
+            .await;
+            if let Ok(key) = jump_remembered.try_recv() {
+                self.operation_key.lock().unwrap().insert(jump_endpoint, key);
+            }
+            if let Ok(key) = target_remembered.try_recv() {
+                self.operation_key
+                    .lock()
+                    .unwrap()
+                    .insert(target_endpoint, key);
+            }
+            return result;
+        }
+
         let session = SshSession::open_verified(
             (&self.draft.host, self.draft.ssh_port),
             target,
             self.stop.clone(),
-            verify,
-            waiting_rx,
+            target_verify,
+            target_waiting_rx,
         )
         .await?;
-        if let Ok(key) = remembered_key.await {
-            *self.operation_key.lock().unwrap() = Some(key);
+        if let Ok(key) = target_remembered.try_recv() {
+            self.operation_key
+                .lock()
+                .unwrap()
+                .insert(target_endpoint, key);
         }
         Ok(session)
     }
@@ -433,6 +489,27 @@ async fn build_auth(
     }
     let path = draft.key_path.clone().ok_or_else(invalid_key)?;
     let passphrase = secret.map(|secret| Zeroizing::new(secret.expose().to_owned()));
+    load_private_key(path, passphrase).await
+}
+
+async fn build_jump_auth(jump: &JumpHostConfig) -> AppResult<Authentication> {
+    match jump.auth_method {
+        AuthMethod::Agent => Ok(Authentication::Agent),
+        AuthMethod::PrivateKey => {
+            let path = jump.key_path.clone().ok_or_else(invalid_key)?;
+            load_private_key(path, None).await
+        }
+        AuthMethod::Password => Err(AppError::invalid_field(
+            "jumpAuthMethod",
+            "Jump hosts only support private-key or ssh-agent authentication",
+        )),
+    }
+}
+
+async fn load_private_key(
+    path: PathBuf,
+    passphrase: Option<Zeroizing<String>>,
+) -> AppResult<Authentication> {
     tokio::task::spawn_blocking(move || {
         read_private_key(&path, passphrase.as_ref().map(|value| value.as_str()))
     })
