@@ -47,3 +47,7 @@ export type TrafficMetrics = {
   serverId: string; operationId: string; bytesUp: string; bytesDown: string
   rateUpBps: number; rateDownBps: number; activeChannels: number; sampledAt: string
 }
+export type SshConfigEntry = {
+  alias: string; host: string; sshPort: number; username: string | null
+  keyPath: string | null; proxyJump: string | null; alreadyExists: boolean
+}

@@ -17,6 +17,7 @@ use crate::{
         SecretString, ServerDraft, ServerId, ServerView,
     },
     proxy_commands::ProxyCommandBundle,
+    ssh_config::{SshConfigEntry, scan_default_ssh_config, scan_ssh_config_file},
 };
 
 type Response<T> = Result<T, PublicError>;
@@ -301,6 +302,26 @@ pub(crate) async fn detect_local_proxies(
 ) -> Response<Vec<DetectedProxy>> {
     let _ = desktop.access(&window).await?;
     Ok(probe_local_proxies(&desktop.stop).await?)
+}
+
+#[tauri::command]
+pub(crate) async fn scan_ssh_config(
+    window: WebviewWindow,
+    desktop: State<'_, DesktopState>,
+    path: Option<String>,
+) -> Response<Vec<SshConfigEntry>> {
+    let (service, _) = desktop.access(&window).await?;
+    let existing = service.list().await?;
+    let path = path
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty());
+    let entries = tokio::task::spawn_blocking(move || match path {
+        Some(path) => scan_ssh_config_file(std::path::Path::new(&path), &existing),
+        None => scan_default_ssh_config(&existing),
+    })
+    .await
+    .map_err(|_| AppError::new(ErrorCode::Storage, "SSH config scan failed"))??;
+    Ok(entries)
 }
 
 #[tauri::command]

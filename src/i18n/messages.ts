@@ -45,6 +45,7 @@ export interface Messages {
     connectedCount: (count: number) => string
     serverListAria: string
     addServer: string
+    importSshConfig: string
     settings: string
     switchToLight: string
     switchToDark: string
@@ -55,6 +56,7 @@ export interface Messages {
     title: string
     description: string
     addServer: string
+    importSshConfig: string
   }
   connection: {
     routeAria: string
@@ -225,6 +227,29 @@ export interface Messages {
     saveFailedFallback: string
     savedNotice: string
   }
+  sshImport: {
+    title: string
+    description: string
+    customPath: string
+    customPathPlaceholder: string
+    rescan: string
+    scanning: string
+    empty: string
+    alreadyAdded: string
+    jumpBadge: (jump: string) => string
+    fallbackUsername: string
+    fallbackUsernamePlaceholder: string
+    startingRemotePort: string
+    selectAll: string
+    clearSelection: string
+    importSelected: (count: number) => string
+    importing: string
+    missingUsernameError: (alias: string) => string
+    portRangeError: string
+    importedNotice: (count: number) => string
+    partialError: (succeeded: number, failed: number, firstError: string) => string
+    scanFailedFallback: string
+  }
   validation: {
     missingServerFields: string
     missingKeyPath: string
@@ -296,6 +321,7 @@ export const messages: Record<Locale, Messages> = {
       connectedCount: count => `已连接 ${count} 台`,
       serverListAria: '服务器列表',
       addServer: '添加服务器',
+      importSshConfig: '导入 SSH 配置',
       settings: '偏好设置',
       switchToLight: '切换到浅色主题',
       switchToDark: '切换到深色主题',
@@ -306,6 +332,7 @@ export const messages: Record<Locale, Messages> = {
       title: '添加第一台服务器',
       description: '通过 SSH 反向隧道，将远端服务器的代理请求安全转发到这台电脑。',
       addServer: '添加服务器',
+      importSshConfig: '从 ~/.ssh/config 导入',
     },
     connection: {
       routeAria: '隧道路径',
@@ -480,6 +507,29 @@ export const messages: Record<Locale, Messages> = {
       saveFailedFallback: '保存偏好失败。',
       savedNotice: '偏好已保存。',
     },
+    sshImport: {
+      title: '从 ~/.ssh/config 导入',
+      description: '扫描本机 OpenSSH 配置（支持 Include 与 Host * 默认值），勾选后批量创建服务器配置。',
+      customPath: '配置文件路径（留空则读取默认 ~/.ssh/config）',
+      customPathPlaceholder: '默认 ~/.ssh/config',
+      rescan: '重新扫描',
+      scanning: '扫描中…',
+      empty: '未在指定配置中发现可导入的 SSH 主机条目。',
+      alreadyAdded: '已存在',
+      jumpBadge: jump => `跳板机: ${jump}`,
+      fallbackUsername: '默认用户名（配置缺少 User 时使用）',
+      fallbackUsernamePlaceholder: '例如 ubuntu / root',
+      startingRemotePort: '起始远端端口（按勾选顺序递增）',
+      selectAll: '全选未导入',
+      clearSelection: '清空勾选',
+      importSelected: count => `导入所选 (${count})`,
+      importing: '正在导入…',
+      missingUsernameError: alias => `主机「${alias}」未配置 User，请填写默认用户名。`,
+      portRangeError: '起始远端端口会导致部分服务器端口超出 1024–65535 范围。',
+      importedNotice: count => `已成功导入 ${count} 台服务器。`,
+      partialError: (succeeded, failed, firstError) => `已导入 ${succeeded} 台，${failed} 台失败：${firstError}`,
+      scanFailedFallback: '读取 SSH 配置文件失败。',
+    },
     validation: {
       missingServerFields: '请填写服务器名称、地址和用户名。',
       missingKeyPath: '请选择或填写 SSH 私钥路径。',
@@ -614,6 +664,7 @@ export const messages: Record<Locale, Messages> = {
       connectedCount: count => `${count} connected`,
       serverListAria: 'Server list',
       addServer: 'Add Server',
+      importSshConfig: 'Import SSH Config',
       settings: 'Settings',
       switchToLight: 'Switch to light theme',
       switchToDark: 'Switch to dark theme',
@@ -624,6 +675,7 @@ export const messages: Record<Locale, Messages> = {
       title: 'Add your first server',
       description: 'Safely share your local proxy with remote Linux servers over an SSH reverse tunnel.',
       addServer: 'Add Server',
+      importSshConfig: 'Import ~/.ssh/config',
     },
     connection: {
       routeAria: 'Tunnel Route',
@@ -797,6 +849,29 @@ export const messages: Record<Locale, Messages> = {
       saveButton: 'Save Settings',
       saveFailedFallback: 'Failed to save settings.',
       savedNotice: 'Settings saved.',
+    },
+    sshImport: {
+      title: 'Import from ~/.ssh/config',
+      description: 'Scan local OpenSSH config (including Include directives and Host * defaults) and batch-create server entries.',
+      customPath: 'Config file path (leave blank for default ~/.ssh/config)',
+      customPathPlaceholder: 'Default ~/.ssh/config',
+      rescan: 'Rescan',
+      scanning: 'Scanning…',
+      empty: 'No importable SSH host entries were found.',
+      alreadyAdded: 'Already added',
+      jumpBadge: jump => `ProxyJump: ${jump}`,
+      fallbackUsername: 'Fallback Username (used when User is omitted)',
+      fallbackUsernamePlaceholder: 'e.g. ubuntu or root',
+      startingRemotePort: 'Starting Remote Port (auto-incremented)',
+      selectAll: 'Select New',
+      clearSelection: 'Clear',
+      importSelected: count => `Import Selected (${count})`,
+      importing: 'Importing…',
+      missingUsernameError: alias => `Host "${alias}" has no User directive; please provide a fallback username.`,
+      portRangeError: 'Starting remote port overflows the valid 1024–65535 range for the selected hosts.',
+      importedNotice: count => `Imported ${count} server(s).`,
+      partialError: (succeeded, failed, firstError) => `Imported ${succeeded}, failed ${failed}: ${firstError}`,
+      scanFailedFallback: 'Unable to scan SSH config file.',
     },
     validation: {
       missingServerFields: 'Please enter the server name, host, and username.',

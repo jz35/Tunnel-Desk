@@ -11,6 +11,7 @@ import { ProxyCommandsDialog } from './components/ProxyCommandsDialog'
 import { ServerEditor } from './components/ServerEditor'
 import { ServerSidebar } from './components/ServerSidebar'
 import { SettingsDialog } from './components/SettingsDialog'
+import { SshConfigImportDialog } from './components/SshConfigImportDialog'
 import { useI18n } from './i18n'
 import { useDesktopEvents } from './state/useDesktopEvents'
 import type { Mutation, Server } from './types/contracts'
@@ -25,7 +26,7 @@ function initialTheme(): Theme {
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
 }
 
-type Panel = 'add' | 'edit' | 'delete' | 'forget' | 'credential' | 'local' | 'remote' | 'commands' | 'settings'
+type Panel = 'add' | 'edit' | 'delete' | 'forget' | 'credential' | 'local' | 'remote' | 'commands' | 'settings' | 'import'
 type Notice = { text: string; error?: boolean }
 type Modal = { kind: Panel; serverId?: string }
 
@@ -89,7 +90,7 @@ export function App() {
   const { settings, startup } = store.catalog
   const anyActive = Object.values(store.connections).some(isActive)
   return <div className="workspace">
-    <ServerSidebar servers={servers} connections={store.connections} selected={server?.id} theme={theme} toggleTheme={toggleTheme} select={setSelected} add={() => show('add')} settings={() => show('settings')} />
+    <ServerSidebar servers={servers} connections={store.connections} selected={server?.id} theme={theme} toggleTheme={toggleTheme} select={setSelected} add={() => show('add')} importConfig={() => show('import')} settings={() => show('settings')} />
     <main className="main">
       <div className="topbar">
         <span className="topbar-title">{t.topbar.title} <span className="topbar-badge">{t.topbar.badge}</span></span>
@@ -128,7 +129,10 @@ export function App() {
       </> : <section className="empty">
         <span className="empty-symbol"><BrandLogo size={24} /></span><h1>{t.empty.title}</h1>
         <p>{t.empty.description}</p>
-        <button className="primary" onClick={() => show('add')}><PlusIcon size={15} />{t.empty.addServer}</button>
+        <div className="route-action">
+          <button className="primary" onClick={() => show('add')}><PlusIcon size={15} />{t.empty.addServer}</button>
+          <button className="secondary" onClick={() => show('import')}>{t.empty.importSshConfig}</button>
+        </div>
       </section>}
     </main>
     <>
@@ -178,6 +182,12 @@ export function App() {
         {modal?.kind === 'settings' && <SettingsDialog current={settings} close={close} save={async draft => {
           try { await desktop.saveSettings(draft); close(); setNotice({ text: t.settings.savedNotice }); await refreshAfterMutation() }
           catch (err) { if (errorCode(err) === 'revisionConflict') await refreshAfterMutation(); throw err }
+        }} />}
+        {modal?.kind === 'import' && <SshConfigImportDialog defaults={settings.defaultProxy} close={close} onImported={async (count, firstId) => {
+          if (firstId) setSelected(firstId)
+          close()
+          setNotice({ text: t.sshImport.importedNotice(count) })
+          await refreshAfterMutation()
         }} />}
     </>
     {pending && <HostKeyDialog key={pending.requestId} pending={pending}

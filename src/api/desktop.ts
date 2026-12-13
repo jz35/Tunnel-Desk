@@ -7,7 +7,7 @@ import { messages } from '../i18n/messages'
 import type { Locale } from '../i18n/messages'
 import type {
   Bootstrap, Catalog, ConnectionSnapshot, CredentialUpdate, DetectedProxy, Diagnostic, DisconnectReport, HostDecision,
-  LocalResult, Mutation, PendingHostKey, ProxyCommands, ProxyConfig, PublicError, Server, ServerDraft, Settings,
+  LocalResult, Mutation, PendingHostKey, ProxyCommands, ProxyConfig, PublicError, Server, ServerDraft, Settings, SshConfigEntry,
 } from '../types/contracts'
 
 export const desktop = {
@@ -28,6 +28,7 @@ export const desktop = {
     invoke<void>('confirm_host_key', { serverId: key.serverId, operationId: key.operationId, attemptId: key.attemptId, requestId: key.requestId, decision }),
   localProbe: (proxy: ProxyConfig) => invoke<LocalResult>('test_local_proxy', { proxy }),
   detectProxies: () => invoke<DetectedProxy[]>('detect_local_proxies'),
+  scanSshConfig: (path?: string) => invoke<SshConfigEntry[]>('scan_ssh_config', { path }),
   diagnose: (serverId: string, operationId: string) => invoke<string>('diagnose_server', { serverId, operationId }),
   diagnosis: (runId: string) => invoke<Diagnostic>('get_diagnostic_snapshot', { runId }),
   cancelDiagnosis: (runId: string) => invoke<void>('cancel_diagnostic', { runId }),
