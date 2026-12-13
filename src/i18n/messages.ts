@@ -85,6 +85,12 @@ export interface Messages {
     forgetCredential: string
     localProxyHint: string
     testLocalProxy: string
+    trafficTitle: string
+    downloadRate: string
+    uploadRate: string
+    totalTraffic: string
+    activeChannels: string
+    trafficSparklineAria: string
   }
   activity: {
     title: string
@@ -330,6 +336,12 @@ export const messages: Record<Locale, Messages> = {
       forgetCredential: '移除已保存凭据',
       localProxyHint: '检查本机代理端口连通性与 HTTPS 请求转发。',
       testLocalProxy: '测试本机代理',
+      trafficTitle: '实时流量',
+      downloadRate: '下行速率',
+      uploadRate: '上行速率',
+      totalTraffic: '累计流量',
+      activeChannels: '活跃通道',
+      trafficSparklineAria: '隧道实时吞吐趋势图',
     },
     activity: {
       title: '最近活动',
@@ -642,6 +654,12 @@ export const messages: Record<Locale, Messages> = {
       forgetCredential: 'Forget Saved Credential',
       localProxyHint: 'Verify local proxy port reachability and HTTPS forwarding.',
       testLocalProxy: 'Test Local Proxy',
+      trafficTitle: 'Live Traffic',
+      downloadRate: 'Download',
+      uploadRate: 'Upload',
+      totalTraffic: 'Total Transferred',
+      activeChannels: 'Active Channels',
+      trafficSparklineAria: 'Tunnel throughput sparkline',
     },
     activity: {
       title: 'Recent Activity',

@@ -93,3 +93,18 @@ pub struct DisconnectReport {
     pub local_cleanup_complete: bool,
     pub remote_listener_release_confirmed: Option<bool>,
 }
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrafficSnapshot {
+    pub server_id: ServerId,
+    pub operation_id: OperationId,
+    #[serde(serialize_with = "serialize_sequence")]
+    pub bytes_up: u64,
+    #[serde(serialize_with = "serialize_sequence")]
+    pub bytes_down: u64,
+    pub rate_up_bps: u64,
+    pub rate_down_bps: u64,
+    pub active_channels: usize,
+    pub sampled_at: String,
+}

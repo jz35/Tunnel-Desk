@@ -832,6 +832,42 @@ input:not([type="checkbox"]):focus, select:focus {
   border-color: var(--accent);
   color: var(--accent);
 }
+.traffic-panel { margin-bottom: 14px; }
+.traffic-panel .panel-heading { margin-bottom: 12px; }
+.traffic-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 180px;
+  align-items: center;
+  gap: 16px;
+}
+.traffic-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.traffic-stat span {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+.traffic-stat strong {
+  font-size: 0.94rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+.traffic-down { color: var(--green) !important; }
+.traffic-up { color: var(--accent) !important; }
+.traffic-sparkline {
+  width: 180px;
+  height: 40px;
+  border-radius: 6px;
+  background: var(--panel-subtle);
+  border: 1px solid var(--line);
+}
+.sparkline-baseline { stroke: var(--line); stroke-width: 1; }
+.sparkline-down { stroke: var(--green); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.sparkline-up { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 3 2; stroke-linecap: round; stroke-linejoin: round; }
 pre {
   background: var(--panel-subtle);
   border: 1px solid var(--line);

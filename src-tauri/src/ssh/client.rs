@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 use super::{
     Authentication,
     auth::authenticate,
-    forwarding::Forwarding,
+    forwarding::{Forwarding, TrafficCounters},
     handler::{HostKeyVerifier, PinnedHandler, Trust},
     remote_exec::{ListenerBindings, ListenerCheck, ListenerCheckError, RemoteProbe, run_probe},
 };
@@ -366,6 +366,10 @@ impl SshSession {
 
     pub fn accepted_channels(&self) -> usize {
         self.forwarding.accepted()
+    }
+
+    pub fn traffic(&self) -> TrafficCounters {
+        self.forwarding.traffic()
     }
 
     pub async fn close(mut self) -> Result<()> {

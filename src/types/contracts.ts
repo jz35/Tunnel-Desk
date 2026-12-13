@@ -43,3 +43,7 @@ export type ProxyCommands = {
   gitCommand: string; pipCommand: string; dockerHint: string; huggingfaceHint: string
 }
 export type PublicError = { code: string; message: string; field: string | null; retryable: boolean }
+export type TrafficMetrics = {
+  serverId: string; operationId: string; bytesUp: string; bytesDown: string
+  rateUpBps: number; rateDownBps: number; activeChannels: number; sampledAt: string
+}

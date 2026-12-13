@@ -1,5 +1,5 @@
 use tunneldesk::{
-    events::{ConnectionSnapshot, ConnectionState, Health},
+    events::{ConnectionSnapshot, ConnectionState, Health, TrafficSnapshot},
     models::{AuthMethod, ProxyConfig, ServerDraft, ServerView},
 };
 use uuid::Uuid;
@@ -54,4 +54,24 @@ fn desktop_serializes_large_sequence_exactly_and_flattens_configuration() {
     assert!(encoded.get("draft").is_none());
     assert!(encoded.get("credentialRef").is_none());
     assert!(encoded.get("secret").is_none());
+}
+
+#[test]
+fn traffic_snapshot_serializes_byte_totals_as_strings_and_rates_as_numbers() {
+    let traffic = TrafficSnapshot {
+        server_id: Uuid::new_v4(),
+        operation_id: Uuid::new_v4(),
+        bytes_up: u64::MAX,
+        bytes_down: 1024,
+        rate_up_bps: 2048,
+        rate_down_bps: 4096,
+        active_channels: 3,
+        sampled_at: "2026-12-13T00:00:00Z".into(),
+    };
+    let encoded = serde_json::to_value(traffic).unwrap();
+    assert_eq!(encoded["bytesUp"], u64::MAX.to_string());
+    assert_eq!(encoded["bytesDown"], "1024");
+    assert_eq!(encoded["rateUpBps"], 2048);
+    assert_eq!(encoded["rateDownBps"], 4096);
+    assert_eq!(encoded["activeChannels"], 3);
 }

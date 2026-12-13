@@ -22,7 +22,7 @@ use crate::{
         DiagnosticSource, DiagnosticTarget, ProbeJob, ProbeOutcome, ProbeResult, check_proxy,
     },
     error::{AppError, AppResult, ErrorCode, FailureStage},
-    events::{ConnectionState, DisconnectReport, Health},
+    events::{ConnectionState, DisconnectReport, Health, TrafficSnapshot},
     host_keys::{Endpoint, HostKey, HostKeyContext, cancelled},
     models::{AuthMethod, ProxyProtocol, SecretString, ServerDraft, ServerRecord},
     server_service::ServerService,
@@ -259,6 +259,11 @@ impl Attempt<'_> {
         };
         let mut local_at = Instant::now() + jittered(LOCAL_PERIOD);
         let mut full_at = Instant::now();
+        let mut traffic_tick = tokio::time::interval(Duration::from_secs(1));
+        traffic_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        traffic_tick.tick().await;
+        let mut last_traffic = ssh.traffic();
+        let mut last_sample = Instant::now();
         let mut last_success: Option<Instant> = None;
         let mut local_failed = false;
         let mut stale = false;
@@ -267,6 +272,37 @@ impl Attempt<'_> {
                 biased;
                 _ = self.stop.cancelled() => return,
                 Some(job) = probes.recv() => (job.context == self.context).then_some(job),
+                _ = traffic_tick.tick() => {
+                    let current = ssh.traffic();
+                    let now = Instant::now();
+                    let elapsed_ms = u64::try_from(now.duration_since(last_sample).as_millis().max(1)).unwrap_or(u64::MAX);
+                    let rate_up_bps = current
+                        .bytes_up
+                        .saturating_sub(last_traffic.bytes_up)
+                        .saturating_mul(1000)
+                        / elapsed_ms;
+                    let rate_down_bps = current
+                        .bytes_down
+                        .saturating_sub(last_traffic.bytes_down)
+                        .saturating_mul(1000)
+                        / elapsed_ms;
+                    last_traffic = current;
+                    last_sample = now;
+                    let sampled_at = time::OffsetDateTime::now_utc()
+                        .format(&time::format_description::well_known::Rfc3339)
+                        .unwrap_or_default();
+                    self.service.tunnels.publish_traffic(TrafficSnapshot {
+                        server_id: self.context.server_id,
+                        operation_id: self.context.operation_id,
+                        bytes_up: current.bytes_up,
+                        bytes_down: current.bytes_down,
+                        rate_up_bps,
+                        rate_down_bps,
+                        active_channels: current.active_channels,
+                        sampled_at,
+                    });
+                    None
+                }
                 _ = tokio::time::sleep_until(local_at) => {
                     local_at = Instant::now() + jittered(LOCAL_PERIOD);
                     let reach = tokio::select! {

@@ -16,7 +16,7 @@ use crate::{
         ProbeOutcome, ProbeResult, RunId,
     },
     error::{AppError, AppResult, ErrorCode},
-    events::{ConnectionEvent, ConnectionSnapshot, DisconnectReport, OperationId},
+    events::{ConnectionEvent, ConnectionSnapshot, DisconnectReport, OperationId, TrafficSnapshot},
     host_keys::{HostKeyContext, HostKeyDecision, HostKeyService},
     models::{
         AppSettings, CredentialUpdate, MutationResult, Revision, SaveServerInput, SecretString,
@@ -104,6 +104,10 @@ impl ServerService {
 
     pub fn subscribe_connections(&self) -> broadcast::Receiver<ConnectionEvent> {
         self.tunnels.subscribe()
+    }
+
+    pub fn subscribe_traffic(&self) -> broadcast::Receiver<TrafficSnapshot> {
+        self.tunnels.subscribe_traffic()
     }
 
     pub fn confirm_host_key(

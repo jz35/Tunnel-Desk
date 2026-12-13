@@ -11,7 +11,10 @@ use uuid::Uuid;
 use crate::{
     diagnostics::{ProbeJob, ProbeOutcome},
     error::{AppError, AppResult, ErrorCode, FailureStage},
-    events::{ConnectionEvent, ConnectionSnapshot, ConnectionState, DisconnectReport, Health},
+    events::{
+        ConnectionEvent, ConnectionSnapshot, ConnectionState, DisconnectReport, Health,
+        TrafficSnapshot,
+    },
     host_keys::{HostKeyContext, PendingHostKey},
     models::ServerId,
 };
@@ -36,6 +39,7 @@ pub(crate) struct TunnelManager {
     slots: Mutex<HashMap<ServerId, Slot>>,
     gates: Mutex<HashMap<ServerId, Weak<AsyncMutex<()>>>>,
     events: broadcast::Sender<ConnectionEvent>,
+    traffic_events: broadcast::Sender<TrafficSnapshot>,
 }
 
 impl Default for TunnelManager {
@@ -44,6 +48,7 @@ impl Default for TunnelManager {
             slots: Mutex::default(),
             gates: Mutex::default(),
             events: broadcast::channel(128).0,
+            traffic_events: broadcast::channel(128).0,
         }
     }
 }
@@ -62,6 +67,19 @@ impl TunnelManager {
 
     pub fn subscribe(&self) -> broadcast::Receiver<ConnectionEvent> {
         self.events.subscribe()
+    }
+
+    pub fn subscribe_traffic(&self) -> broadcast::Receiver<TrafficSnapshot> {
+        self.traffic_events.subscribe()
+    }
+
+    pub fn publish_traffic(&self, snapshot: TrafficSnapshot) {
+        if self
+            .connected(snapshot.server_id)
+            .is_some_and(|(_, context)| context.operation_id == snapshot.operation_id)
+        {
+            let _ = self.traffic_events.send(snapshot);
+        }
     }
 
     pub fn snapshot(&self, id: ServerId) -> ConnectionSnapshot {
