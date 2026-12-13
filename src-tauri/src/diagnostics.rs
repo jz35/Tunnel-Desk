@@ -67,6 +67,105 @@ pub struct LocalProbeResult {
     pub https: ProbeResult,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DetectedProxy {
+    pub label: String,
+    pub loopback_host: String,
+    pub port: u16,
+    pub protocol: ProxyProtocol,
+}
+
+pub const DEFAULT_PROXY_CANDIDATES: &[(&str, u16, ProxyProtocol)] = &[
+    ("Clash / Mihomo", 7890, ProxyProtocol::Http),
+    ("Clash Verge / Mihomo", 7897, ProxyProtocol::Http),
+    ("Clash / TunnelDesk Default", 7892, ProxyProtocol::Http),
+    ("v2rayN HTTP", 10809, ProxyProtocol::Http),
+    ("v2rayN SOCKS5", 10808, ProxyProtocol::Socks5),
+    ("Surge HTTP", 6152, ProxyProtocol::Http),
+    ("Surge SOCKS5", 6153, ProxyProtocol::Socks5),
+    ("Sing-box / Nekoray", 2080, ProxyProtocol::Http),
+    ("SOCKS5", 1080, ProxyProtocol::Socks5),
+];
+
+pub async fn detect_local_proxies(stop: &CancellationToken) -> AppResult<Vec<DetectedProxy>> {
+    detect_local_proxies_on("127.0.0.1", DEFAULT_PROXY_CANDIDATES, stop).await
+}
+
+pub async fn detect_local_proxies_on(
+    host: &str,
+    candidates: &[(&str, u16, ProxyProtocol)],
+    stop: &CancellationToken,
+) -> AppResult<Vec<DetectedProxy>> {
+    let loopback_host = ProxyConfig {
+        loopback_host: host.to_owned(),
+        port: 7892,
+        protocol: ProxyProtocol::Http,
+    }
+    .validate()?
+    .loopback_host;
+    let mut seen_ports = std::collections::HashSet::new();
+    let mut ordered = Vec::new();
+    for &(label, port, protocol) in candidates {
+        if port > 0 && seen_ports.insert(port) {
+            ordered.push((ordered.len(), label.to_owned(), port, protocol));
+        }
+    }
+
+    let mut set = tokio::task::JoinSet::new();
+    for (index, label, port, protocol) in ordered {
+        let host = loopback_host.clone();
+        let stop = stop.clone();
+        set.spawn(async move {
+            let probe = ProxyConfig {
+                loopback_host: host.clone(),
+                port,
+                protocol,
+            };
+            let check = async {
+                let addresses: Vec<_> = lookup_host((probe.loopback_host.as_str(), port))
+                    .await
+                    .ok()?
+                    .collect();
+                if addresses.is_empty() || addresses.iter().any(|addr| !addr.ip().is_loopback()) {
+                    return None;
+                }
+                TcpStream::connect(addresses.as_slice()).await.ok()?;
+                Some(())
+            };
+            let reachable = tokio::select! {
+                biased;
+                _ = stop.cancelled() => return Err(cancelled()),
+                result = timeout(Duration::from_millis(350), check) => result.ok().flatten().is_some(),
+            };
+            Ok(reachable.then_some((
+                index,
+                DetectedProxy {
+                    label,
+                    loopback_host: host,
+                    port,
+                    protocol,
+                },
+            )))
+        });
+    }
+
+    let mut found = Vec::new();
+    while let Some(joined) = set.join_next().await {
+        match joined {
+            Ok(Ok(Some(item))) => found.push(item),
+            Ok(Ok(None)) => {}
+            Ok(Err(error)) => {
+                set.abort_all();
+                return Err(error);
+            }
+            Err(_) => {}
+        }
+    }
+    found.sort_by_key(|(index, _)| *index);
+    Ok(found.into_iter().map(|(_, proxy)| proxy).collect())
+}
+
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct DiagnosticTarget(Url);
 

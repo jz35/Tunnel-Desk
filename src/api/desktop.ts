@@ -6,7 +6,7 @@ import { writeText } from '@tauri-apps/plugin-clipboard-manager'
 import { messages } from '../i18n/messages'
 import type { Locale } from '../i18n/messages'
 import type {
-  Bootstrap, Catalog, ConnectionSnapshot, CredentialUpdate, Diagnostic, DisconnectReport, HostDecision,
+  Bootstrap, Catalog, ConnectionSnapshot, CredentialUpdate, DetectedProxy, Diagnostic, DisconnectReport, HostDecision,
   LocalResult, Mutation, PendingHostKey, ProxyCommands, ProxyConfig, PublicError, Server, ServerDraft, Settings,
 } from '../types/contracts'
 
@@ -27,6 +27,7 @@ export const desktop = {
   confirm: (key: PendingHostKey, decision: HostDecision) =>
     invoke<void>('confirm_host_key', { serverId: key.serverId, operationId: key.operationId, attemptId: key.attemptId, requestId: key.requestId, decision }),
   localProbe: (proxy: ProxyConfig) => invoke<LocalResult>('test_local_proxy', { proxy }),
+  detectProxies: () => invoke<DetectedProxy[]>('detect_local_proxies'),
   diagnose: (serverId: string, operationId: string) => invoke<string>('diagnose_server', { serverId, operationId }),
   diagnosis: (runId: string) => invoke<Diagnostic>('get_diagnostic_snapshot', { runId }),
   cancelDiagnosis: (runId: string) => invoke<void>('cancel_diagnostic', { runId }),

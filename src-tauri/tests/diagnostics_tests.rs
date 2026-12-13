@@ -7,7 +7,7 @@ use tokio::{
 };
 use tokio_util::sync::CancellationToken;
 use tunneldesk::{
-    diagnostics::{ProbeOutcome, test_local_proxy},
+    diagnostics::{ProbeOutcome, detect_local_proxies_on, test_local_proxy},
     models::{ProxyConfig, ProxyProtocol},
 };
 
@@ -89,4 +89,31 @@ async fn local_socks_probe_resolves_target_on_proxy() {
         .await
         .unwrap()
         .unwrap();
+}
+
+#[tokio::test]
+async fn detect_local_proxies_finds_open_loopback_ports_and_skips_closed() {
+    let open = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let open_port = open.local_addr().unwrap().port();
+    let closed = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let closed_port = closed.local_addr().unwrap().port();
+    drop(closed);
+
+    let detected = detect_local_proxies_on(
+        "127.0.0.1",
+        &[
+            ("Closed Proxy", closed_port, ProxyProtocol::Http),
+            ("Open Clash", open_port, ProxyProtocol::Http),
+            ("Duplicate Port", open_port, ProxyProtocol::Socks5),
+        ],
+        &CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(detected.len(), 1);
+    assert_eq!(detected[0].label, "Open Clash");
+    assert_eq!(detected[0].port, open_port);
+    assert_eq!(detected[0].protocol, ProxyProtocol::Http);
+    assert_eq!(detected[0].loopback_host, "127.0.0.1");
 }

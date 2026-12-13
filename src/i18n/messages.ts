@@ -124,6 +124,10 @@ export interface Messages {
     chooseKeyError: string
     chooseKeyTitle: string
     savedNotice: string
+    detectProxies: string
+    detectingProxies: string
+    noProxiesFound: string
+    detectFailedFallback: string
   }
   credentialDialog: {
     title: (name: string) => string
@@ -365,6 +369,10 @@ export const messages: Record<Locale, Messages> = {
       chooseKeyError: '无法打开文件选择器。你也可以直接填写私钥路径。',
       chooseKeyTitle: '选择 SSH 私钥',
       savedNotice: '服务器配置已保存。',
+      detectProxies: '自动探测本机代理',
+      detectingProxies: '探测中…',
+      noProxiesFound: '未在常见回环端口探测到代理，请手动填写端口。',
+      detectFailedFallback: '本机代理探测失败。',
     },
     credentialDialog: {
       title: name => `连接 ${name}`,
@@ -673,6 +681,10 @@ export const messages: Record<Locale, Messages> = {
       chooseKeyError: 'Unable to open file picker. You can enter the private key path directly.',
       chooseKeyTitle: 'Select SSH Private Key',
       savedNotice: 'Server configuration saved.',
+      detectProxies: 'Auto-Detect Local Proxy',
+      detectingProxies: 'Scanning…',
+      noProxiesFound: 'No common local proxy ports responded. Enter your proxy port manually.',
+      detectFailedFallback: 'Local proxy detection failed.',
     },
     credentialDialog: {
       title: name => `Connect to ${name}`,

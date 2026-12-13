@@ -217,6 +217,7 @@ pub fn run() {
             commands::get_connection_snapshot,
             commands::confirm_host_key,
             commands::test_local_proxy,
+            commands::detect_local_proxies,
             commands::diagnose_server,
             commands::get_diagnostic_snapshot,
             commands::cancel_diagnostic,

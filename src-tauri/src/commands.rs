@@ -5,7 +5,10 @@ use uuid::Uuid;
 use crate::{
     app_state::StartupReport,
     desktop::DesktopState,
-    diagnostics::{DiagnosticSnapshot, LocalProbeResult, RunId, test_local_proxy as probe_local},
+    diagnostics::{
+        DetectedProxy, DiagnosticSnapshot, LocalProbeResult, RunId,
+        detect_local_proxies as probe_local_proxies, test_local_proxy as probe_local,
+    },
     error::{AppError, ErrorCode, PublicError},
     events::{ConnectionSnapshot, DisconnectReport, OperationId},
     host_keys::{HostKeyContext, HostKeyDecision},
@@ -289,6 +292,15 @@ pub(crate) async fn test_local_proxy(
     let (service, _) = desktop.access(&window).await?;
     let settings = service.get_settings().await?;
     Ok(probe_local(&proxy, &settings.diagnostic_url, &desktop.stop).await?)
+}
+
+#[tauri::command]
+pub(crate) async fn detect_local_proxies(
+    window: WebviewWindow,
+    desktop: State<'_, DesktopState>,
+) -> Response<Vec<DetectedProxy>> {
+    let _ = desktop.access(&window).await?;
+    Ok(probe_local_proxies(&desktop.stop).await?)
 }
 
 #[tauri::command]

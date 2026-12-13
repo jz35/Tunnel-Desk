@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { describeError } from '../api/desktop'
+import { describeError, desktop } from '../api/desktop'
 import { useI18n } from '../i18n'
 import type { LocalePreference } from '../i18n'
-import type { ProxyConfig, Settings } from '../types/contracts'
+import type { DetectedProxy, ProxyConfig, Settings } from '../types/contracts'
 import { validateSettings } from '../utils/validation'
 import { Dialog } from './Dialog'
 
@@ -12,9 +12,17 @@ export function SettingsDialog({ current, close, save }: { current: Settings; cl
   const [draft, setDraft] = useState(current)
   const [selectedLang, setSelectedLang] = useState<LocalePreference>(preference)
   const [busy, setBusy] = useState(false)
+  const [detecting, setDetecting] = useState(false)
+  const [detected, setDetected] = useState<DetectedProxy[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   function updateProxy(proxy: Partial<ProxyConfig>) {
     setDraft(value => ({ ...value, defaultProxy: { ...value.defaultProxy, ...proxy } }))
+  }
+  async function detectProxies() {
+    setError(null); setDetecting(true)
+    try { setDetected(await desktop.detectProxies()) }
+    catch (err) { setError(describeError(err, t.serverEditor.detectFailedFallback, locale)) }
+    finally { setDetecting(false) }
   }
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -43,6 +51,24 @@ export function SettingsDialog({ current, close, save }: { current: Settings; cl
         </div>
         <label>{t.settings.defaultProxyProtocol}<select value={draft.defaultProxy.protocol} onChange={event => updateProxy({ protocol: event.target.value === 'socks5' ? 'socks5' : 'http' })}>
           <option value="http">HTTP</option><option value="socks5">SOCKS5</option></select></label>
+        <div className="proxy-detect-row">
+          <button className="secondary" type="button" onClick={() => void detectProxies()} disabled={detecting}>
+            {detecting ? t.serverEditor.detectingProxies : t.serverEditor.detectProxies}
+          </button>
+          {detected && detected.length === 0 && <span className="field-hint">{t.serverEditor.noProxiesFound}</span>}
+          {detected && detected.length > 0 && <div className="proxy-pills">
+            {detected.map(item => (
+              <button
+                key={`${item.port}-${item.protocol}`}
+                type="button"
+                className="proxy-pill"
+                onClick={() => updateProxy({ loopbackHost: item.loopbackHost, port: item.port, protocol: item.protocol })}
+              >
+                {item.label} · {item.port} ({item.protocol.toUpperCase()})
+              </button>
+            ))}
+          </div>}
+        </div>
         <label>{t.settings.diagnosticUrl}<input type="url" value={draft.diagnosticUrl} onChange={event => setDraft(value => ({ ...value, diagnosticUrl: event.target.value }))} required /></label>
         <label>{t.settings.noProxy}
           <input value={draft.noProxy} onChange={event => setDraft(value => ({ ...value, noProxy: event.target.value }))} placeholder={t.settings.noProxyPlaceholder} />

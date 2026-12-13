@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeAll, expect, it, vi } from 'vitest'
+import { desktop } from '../api/desktop'
 import { ServerEditor } from './ServerEditor'
 import { server } from '../state/fixtures'
 
@@ -7,7 +8,7 @@ beforeAll(() => {
   Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value(this: HTMLDialogElement) { this.open = true } })
   Object.defineProperty(HTMLDialogElement.prototype, 'close', { configurable: true, value(this: HTMLDialogElement) { this.open = false } })
 })
-afterEach(cleanup)
+afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
 it('submits a password only when explicitly set to store it', async () => {
   const save = vi.fn(async () => {})
@@ -26,4 +27,16 @@ it('keeps the current input when saving encounters a revision conflict', async (
   fireEvent.click(screen.getByRole('button', { name: '保存服务器' }))
   expect(await screen.findByRole('alert')).toBeTruthy()
   expect((screen.getByLabelText('服务器名称') as HTMLInputElement).value).toBe('本次编辑')
+})
+
+it('fills local proxy settings from detected proxy suggestions', async () => {
+  vi.spyOn(desktop, 'detectProxies').mockResolvedValue([
+    { label: 'v2rayN SOCKS5', loopbackHost: '127.0.0.1', port: 10808, protocol: 'socks5' },
+  ])
+  render(<ServerEditor server={server} defaults={server.proxy} active={false} close={vi.fn()} save={vi.fn(async () => {})} />)
+  fireEvent.click(screen.getByRole('button', { name: '自动探测本机代理' }))
+  const pill = await screen.findByRole('button', { name: /v2rayN SOCKS5/ })
+  fireEvent.click(pill)
+  expect((screen.getByLabelText('本机代理端口') as HTMLInputElement).value).toBe('10808')
+  expect((screen.getByLabelText('代理协议') as HTMLSelectElement).value).toBe('socks5')
 })

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { describeError, desktop } from '../api/desktop'
 import { useI18n } from '../i18n'
-import type { CredentialUpdate, ProxyConfig, Server, ServerDraft } from '../types/contracts'
+import type { CredentialUpdate, DetectedProxy, ProxyConfig, Server, ServerDraft } from '../types/contracts'
 import { validateDraft } from '../utils/validation'
 import { Dialog } from './Dialog'
 
@@ -23,6 +23,8 @@ export function ServerEditor({ server, defaults, active, close, save }: Props) {
   const [method, setMethod] = useState<'keep' | 'replace' | 'forget'>('keep')
   const [secret, setSecret] = useState('')
   const [busy, setBusy] = useState(false)
+  const [detecting, setDetecting] = useState(false)
+  const [detected, setDetected] = useState<DetectedProxy[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const change = <K extends keyof ServerDraft>(key: K, value: ServerDraft[K]) => set(old => ({ ...old, [key]: value }))
   const setProxy = (patch: Partial<ProxyConfig>) => set(old => ({ ...old, proxy: { ...old.proxy, ...patch } }))
@@ -43,6 +45,12 @@ export function ServerEditor({ server, defaults, active, close, save }: Props) {
       const path = await desktop.chooseKey(t.serverEditor.chooseKeyTitle)
       if (typeof path === 'string') change('keyPath', path)
     } catch { setError(t.serverEditor.chooseKeyError) }
+  }
+  async function detectProxies() {
+    setError(null); setDetecting(true)
+    try { setDetected(await desktop.detectProxies()) }
+    catch (err) { setError(describeError(err, t.serverEditor.detectFailedFallback, locale)) }
+    finally { setDetecting(false) }
   }
   return <Dialog title={server ? t.serverEditor.editTitle : t.serverEditor.addTitle} close={close} busy={busy}>
     <form onSubmit={submit}>
@@ -69,6 +77,24 @@ export function ServerEditor({ server, defaults, active, close, save }: Props) {
           <label>{t.serverEditor.localProxyPort}<input required type="number" min="1" max="65535" value={draft.proxy.port || ''} onChange={e => setProxy({ port: e.target.valueAsNumber })} /></label>
           <label>{t.serverEditor.proxyProtocol}<select value={draft.proxy.protocol} onChange={e => setProxy({ protocol: e.target.value === 'socks5' ? 'socks5' : 'http' })}><option value="http">HTTP</option><option value="socks5">SOCKS5</option></select></label>
           <label>{t.serverEditor.remotePort}<input required type="number" min="1024" max="65535" value={draft.remotePort || ''} onChange={e => change('remotePort', e.target.valueAsNumber)} /></label>
+        </div>
+        <div className="proxy-detect-row">
+          <button className="secondary" type="button" onClick={() => void detectProxies()} disabled={detecting}>
+            {detecting ? t.serverEditor.detectingProxies : t.serverEditor.detectProxies}
+          </button>
+          {detected && detected.length === 0 && <span className="field-hint">{t.serverEditor.noProxiesFound}</span>}
+          {detected && detected.length > 0 && <div className="proxy-pills">
+            {detected.map(item => (
+              <button
+                key={`${item.port}-${item.protocol}`}
+                type="button"
+                className="proxy-pill"
+                onClick={() => setProxy({ loopbackHost: item.loopbackHost, port: item.port, protocol: item.protocol })}
+              >
+                {item.label} · {item.port} ({item.protocol.toUpperCase()})
+              </button>
+            ))}
+          </div>}
         </div>
         <label className="checkbox"><input type="checkbox" checked={draft.autoReconnect} onChange={e => change('autoReconnect', e.target.checked)} /> {t.serverEditor.autoReconnect}</label>
         <label>{t.serverEditor.credential}<select value={method} onChange={e => {

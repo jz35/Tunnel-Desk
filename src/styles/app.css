@@ -808,6 +808,30 @@ input:not([type="checkbox"]):focus, select:focus {
   border-color: var(--line);
   box-shadow: var(--shadow-xs);
 }
+.proxy-detect-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.proxy-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.proxy-pill {
+  font: 500 0.78rem var(--mono);
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--panel-subtle);
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+.proxy-pill:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
 pre {
   background: var(--panel-subtle);
   border: 1px solid var(--line);

@@ -1,6 +1,7 @@
 export type Protocol = 'http' | 'socks5'
 export type AuthMethod = 'password' | 'privateKey'
 export type ProxyConfig = { loopbackHost: string; port: number; protocol: Protocol }
+export type DetectedProxy = ProxyConfig & { label: string }
 export type ServerDraft = {
   name: string; host: string; sshPort: number; username: string; authMethod: AuthMethod
   keyPath: string | null; proxy: ProxyConfig; remotePort: number; autoReconnect: boolean
