@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
-    net::TcpListener,
+    net::{TcpListener, TcpSocket},
     time::timeout,
 };
 use tokio_util::sync::CancellationToken;
@@ -95,9 +95,13 @@ async fn local_socks_probe_resolves_target_on_proxy() {
 async fn detect_local_proxies_finds_open_loopback_ports_and_skips_closed() {
     let open = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let open_port = open.local_addr().unwrap().port();
-    let closed = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let closed_port = closed.local_addr().unwrap().port();
-    drop(closed);
+    // Reserve an ephemeral TCP port without listening so parallel tests or OS
+    // services cannot reuse it while still rejecting incoming connections.
+    let closed_reservation = TcpSocket::new_v4().unwrap();
+    closed_reservation
+        .bind("127.0.0.1:0".parse().unwrap())
+        .unwrap();
+    let closed_port = closed_reservation.local_addr().unwrap().port();
 
     let detected = detect_local_proxies_on(
         "127.0.0.1",
@@ -110,6 +114,8 @@ async fn detect_local_proxies_finds_open_loopback_ports_and_skips_closed() {
     )
     .await
     .unwrap();
+
+    drop(closed_reservation);
 
     assert_eq!(detected.len(), 1);
     assert_eq!(detected[0].label, "Open Clash");
