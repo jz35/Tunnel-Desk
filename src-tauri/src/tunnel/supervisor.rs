@@ -422,6 +422,9 @@ async fn build_auth(
     draft: &ServerDraft,
     secret: Option<&SecretString>,
 ) -> AppResult<Authentication> {
+    if draft.auth_method == AuthMethod::Agent {
+        return Ok(Authentication::Agent);
+    }
     if draft.auth_method == AuthMethod::Password {
         let secret = secret.ok_or_else(missing_credential)?;
         return Ok(Authentication::Password(Zeroizing::new(

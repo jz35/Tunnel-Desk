@@ -80,6 +80,7 @@ export interface Messages {
     authMethod: string
     authPrivateKey: string
     authPassword: string
+    authAgent: string
     autoReconnect: string
     duration: string
     durationSeconds: (seconds: number) => string
@@ -128,6 +129,7 @@ export interface Messages {
     activeEditNote: string
     saveButton: string
     enterCredentialError: string
+    agentHint: string
     saveFailedFallback: string
     chooseKeyError: string
     chooseKeyTitle: string
@@ -239,6 +241,7 @@ export interface Messages {
     jumpBadge: (jump: string) => string
     fallbackUsername: string
     fallbackUsernamePlaceholder: string
+    useAgentFallback: string
     startingRemotePort: string
     selectAll: string
     clearSelection: string
@@ -356,6 +359,7 @@ export const messages: Record<Locale, Messages> = {
       authMethod: '认证方式',
       authPrivateKey: 'SSH 私钥',
       authPassword: '密码',
+      authAgent: '系统 SSH Agent',
       autoReconnect: '自动重连',
       duration: '连接时长',
       durationSeconds: seconds => `${seconds} 秒`,
@@ -404,6 +408,7 @@ export const messages: Record<Locale, Messages> = {
       activeEditNote: '连接期间仅可修改名称。',
       saveButton: '保存服务器',
       enterCredentialError: '请输入要保存的凭据。',
+      agentHint: '将通过本机 SSH_AUTH_SOCK（macOS/Linux）或 OpenSSH Agent（Windows）免密认证。',
       saveFailedFallback: '保存失败，请检查输入。',
       chooseKeyError: '无法打开文件选择器。你也可以直接填写私钥路径。',
       chooseKeyTitle: '选择 SSH 私钥',
@@ -519,6 +524,7 @@ export const messages: Record<Locale, Messages> = {
       jumpBadge: jump => `跳板机: ${jump}`,
       fallbackUsername: '默认用户名（配置缺少 User 时使用）',
       fallbackUsernamePlaceholder: '例如 ubuntu / root',
+      useAgentFallback: '未指定 IdentityFile 时使用系统 SSH Agent',
       startingRemotePort: '起始远端端口（按勾选顺序递增）',
       selectAll: '全选未导入',
       clearSelection: '清空勾选',
@@ -579,6 +585,7 @@ export const messages: Record<Locale, Messages> = {
       sshConnection: 'SSH 握手失败。',
       sshTimeout: 'SSH 操作超时。',
       sshAuthentication: 'SSH 认证失败。请核对密码、私钥和服务器支持的登录方式。',
+      agentUnavailable: '无法连接系统 SSH Agent 或其中没有可用密钥。请确认 ssh-agent 已运行并已添加密钥（ssh-add）。',
       credentialMissing: '需要本次连接的密码或私钥口令。',
       credentialUnavailable: '系统凭据库不可用。',
       credentialAccessDenied: '系统凭据库拒绝访问。',
@@ -602,6 +609,7 @@ export const messages: Record<Locale, Messages> = {
     errors: {
       revisionConflict: '配置已更新，请核对新配置后重新提交。',
       credentialMissing: '本次连接需要密码或私钥口令。',
+      agentUnavailable: '系统 SSH Agent 不可用或未加载密钥。',
       credentialUnavailable: '系统凭据库不可用。',
       credentialAccessDenied: '系统凭据库拒绝访问。',
       credentialDecisionRequired: '修改登录身份时，请明确替换或移除原凭据。',
@@ -699,6 +707,7 @@ export const messages: Record<Locale, Messages> = {
       authMethod: 'Authentication',
       authPrivateKey: 'SSH Private Key',
       authPassword: 'Password',
+      authAgent: 'System SSH Agent',
       autoReconnect: 'Auto-Reconnect',
       duration: 'Uptime',
       durationSeconds: seconds => `${seconds}s`,
@@ -747,6 +756,7 @@ export const messages: Record<Locale, Messages> = {
       activeEditNote: 'Only the server name can be edited while connected.',
       saveButton: 'Save Server',
       enterCredentialError: 'Please enter the credential to save.',
+      agentHint: 'Authenticates via local SSH_AUTH_SOCK (macOS/Linux) or OpenSSH Agent / Pageant (Windows).',
       saveFailedFallback: 'Failed to save server. Please check your input.',
       chooseKeyError: 'Unable to open file picker. You can enter the private key path directly.',
       chooseKeyTitle: 'Select SSH Private Key',
@@ -862,6 +872,7 @@ export const messages: Record<Locale, Messages> = {
       jumpBadge: jump => `ProxyJump: ${jump}`,
       fallbackUsername: 'Fallback Username (used when User is omitted)',
       fallbackUsernamePlaceholder: 'e.g. ubuntu or root',
+      useAgentFallback: 'Use System SSH Agent when IdentityFile is omitted',
       startingRemotePort: 'Starting Remote Port (auto-incremented)',
       selectAll: 'Select New',
       clearSelection: 'Clear',
@@ -922,6 +933,7 @@ export const messages: Record<Locale, Messages> = {
       sshConnection: 'SSH handshake failed.',
       sshTimeout: 'SSH operation timed out.',
       sshAuthentication: 'SSH authentication failed. Check your password, key, and server auth methods.',
+      agentUnavailable: 'Unable to connect to the system SSH agent or no usable keys are loaded. Ensure ssh-agent is running (ssh-add).',
       credentialMissing: 'A password or key passphrase is required for this connection.',
       credentialUnavailable: 'System credential store is unavailable.',
       credentialAccessDenied: 'Access to the system credential store was denied.',
@@ -945,6 +957,7 @@ export const messages: Record<Locale, Messages> = {
     errors: {
       revisionConflict: 'Configuration was updated elsewhere. Review the latest state and submit again.',
       credentialMissing: 'A password or key passphrase is required for this connection.',
+      agentUnavailable: 'System SSH agent is unavailable or has no keys loaded.',
       credentialUnavailable: 'System credential store is unavailable.',
       credentialAccessDenied: 'Access to the system credential store was denied.',
       credentialDecisionRequired: 'Explicitly choose whether to replace or remove the saved credential when changing identity.',

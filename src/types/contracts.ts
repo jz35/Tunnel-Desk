@@ -1,5 +1,5 @@
 export type Protocol = 'http' | 'socks5'
-export type AuthMethod = 'password' | 'privateKey'
+export type AuthMethod = 'password' | 'privateKey' | 'agent'
 export type ProxyConfig = { loopbackHost: string; port: number; protocol: Protocol }
 export type DetectedProxy = ProxyConfig & { label: string }
 export type ServerDraft = {

@@ -14,6 +14,7 @@ pub type Revision = u32;
 pub enum AuthMethod {
     Password,
     PrivateKey,
+    Agent,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -105,16 +106,22 @@ impl ServerDraft {
             self.key_path = Some(dirs.home_dir().join(rest));
         }
         match (&self.auth_method, &self.key_path) {
-            (AuthMethod::Password, None) => {}
+            (AuthMethod::Password | AuthMethod::Agent, None) => {}
             (AuthMethod::PrivateKey, Some(path))
                 if path.is_absolute()
                     && path
                         .to_str()
                         .is_some_and(|s| !s.chars().any(char::is_control)) => {}
-            _ => {
+            (AuthMethod::PrivateKey, _) => {
                 return Err(AppError::invalid_field(
                     "keyPath",
                     "Private-key authentication requires an absolute UTF-8 path",
+                ));
+            }
+            _ => {
+                return Err(AppError::invalid_field(
+                    "keyPath",
+                    "Only private-key authentication accepts a key path",
                 ));
             }
         }

@@ -31,6 +31,7 @@ pub enum ErrorCode {
     HostKeyChanged,
     HostKeyConfirmationExpired,
     SshAuthentication,
+    AgentUnavailable,
     PrivateKeyInvalid,
     ForwardRequestRejected,
     ListenerUnverified,

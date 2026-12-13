@@ -40,3 +40,17 @@ it('fills local proxy settings from detected proxy suggestions', async () => {
   expect((screen.getByLabelText('本机代理端口') as HTMLInputElement).value).toBe('10808')
   expect((screen.getByLabelText('代理协议') as HTMLSelectElement).value).toBe('socks5')
 })
+
+it('supports system ssh-agent authentication without requiring key path or stored secret', async () => {
+  const save = vi.fn(async () => {})
+  render(<ServerEditor defaults={server.proxy} active={false} close={vi.fn()} save={save} />)
+  fireEvent.change(screen.getByLabelText('服务器名称'), { target: { value: 'Agent Host' } })
+  fireEvent.change(screen.getByLabelText('SSH 地址'), { target: { value: '10.0.0.5' } })
+  fireEvent.change(screen.getByLabelText('用户名'), { target: { value: 'ubuntu' } })
+  fireEvent.change(screen.getByLabelText('认证方式'), { target: { value: 'agent' } })
+  fireEvent.click(screen.getByRole('button', { name: '保存服务器' }))
+  await waitFor(() => expect(save).toHaveBeenCalledWith(
+    expect.objectContaining({ authMethod: 'agent', keyPath: null }),
+    { kind: 'keep' },
+  ))
+})

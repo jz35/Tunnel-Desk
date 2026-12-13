@@ -17,6 +17,7 @@ export function SshConfigImportDialog({ defaults, close, onImported }: Props) {
   const [entries, setEntries] = useState<SshConfigEntry[]>([])
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [fallbackUser, setFallbackUser] = useState('')
+  const [useAgentFallback, setUseAgentFallback] = useState(false)
   const [startPort, setStartPort] = useState(17892)
   const [scanning, setScanning] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -81,7 +82,7 @@ export function SshConfigImportDialog({ defaults, close, onImported }: Props) {
         host: item.host,
         sshPort: item.sshPort,
         username: item.username ?? fallback,
-        authMethod: item.keyPath ? 'privateKey' : 'password',
+        authMethod: item.keyPath ? 'privateKey' : useAgentFallback ? 'agent' : 'password',
         keyPath: item.keyPath,
         proxy: defaults,
         remotePort: startPort + i,
@@ -168,6 +169,10 @@ export function SshConfigImportDialog({ defaults, close, onImported }: Props) {
                 <input type="number" min="1024" max="65535" value={startPort || ''} onChange={e => setStartPort(e.target.valueAsNumber)} disabled={busy} />
               </label>
             </div>
+            <label className="checkbox">
+              <input type="checkbox" checked={useAgentFallback} onChange={e => setUseAgentFallback(e.target.checked)} disabled={busy} />
+              {t.sshImport.useAgentFallback}
+            </label>
           </>}
 
         {error && <p role="alert" className="notice error">{error}</p>}

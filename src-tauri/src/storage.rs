@@ -14,7 +14,7 @@ use crate::{
     },
 };
 
-const SCHEMA_VERSION: u32 = 3;
+const SCHEMA_VERSION: u32 = 4;
 const SERVER_COLUMNS: &str = "id, revision, name, host, ssh_port, username, auth_method, key_path, proxy_host, proxy_port, proxy_protocol, remote_port, auto_reconnect, credential_ref, created_at, updated_at";
 const CLEANUP_BATCH: u32 = 20;
 
@@ -416,6 +416,20 @@ fn migrate(conn: &mut Connection, path: &std::path::Path, version: u32) -> AppRe
         )?;
         tx.pragma_update(None, "user_version", 3)?;
     }
+    if version < 4 {
+        tx.execute_batch(include_str!("../migrations/004_auth_agent.sql"))
+            .map_err(|_| {
+                AppError::new(
+                    ErrorCode::Migration,
+                    "The ssh-agent auth migration failed",
+                )
+            })?;
+        tx.execute(
+            "INSERT INTO schema_migrations VALUES (4,?1)",
+            [timestamp()?],
+        )?;
+        tx.pragma_update(None, "user_version", 4)?;
+    }
     tx.commit()?;
     Ok(())
 }
@@ -466,6 +480,7 @@ fn parse_server(row: &Row<'_>) -> rusqlite::Result<ServerRecord> {
     let auth_method = match row.get::<_, String>(6)?.as_str() {
         "password" => AuthMethod::Password,
         "privateKey" => AuthMethod::PrivateKey,
+        "agent" => AuthMethod::Agent,
         _ => return Err(invalid_column(6)),
     };
     Ok(ServerRecord {
@@ -531,5 +546,6 @@ fn auth_name(method: AuthMethod) -> &'static str {
     match method {
         AuthMethod::Password => "password",
         AuthMethod::PrivateKey => "privateKey",
+        AuthMethod::Agent => "agent",
     }
 }
