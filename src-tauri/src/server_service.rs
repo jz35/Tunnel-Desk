@@ -170,10 +170,11 @@ impl ServerService {
     ) -> AppResult<crate::proxy_commands::ProxyCommandBundle> {
         let server = self.get(id).await?;
         let settings = self.get_settings().await?;
-        crate::proxy_commands::generate_with_target(
+        crate::proxy_commands::generate_with_options(
             server.draft.proxy.protocol,
             server.draft.remote_port,
             &settings.diagnostic_url,
+            &settings.no_proxy,
         )
     }
 

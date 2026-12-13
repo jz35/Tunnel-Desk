@@ -44,6 +44,10 @@ export function SettingsDialog({ current, close, save }: { current: Settings; cl
         <label>{t.settings.defaultProxyProtocol}<select value={draft.defaultProxy.protocol} onChange={event => updateProxy({ protocol: event.target.value === 'socks5' ? 'socks5' : 'http' })}>
           <option value="http">HTTP</option><option value="socks5">SOCKS5</option></select></label>
         <label>{t.settings.diagnosticUrl}<input type="url" value={draft.diagnosticUrl} onChange={event => setDraft(value => ({ ...value, diagnosticUrl: event.target.value }))} required /></label>
+        <label>{t.settings.noProxy}
+          <input value={draft.noProxy} onChange={event => setDraft(value => ({ ...value, noProxy: event.target.value }))} placeholder={t.settings.noProxyPlaceholder} />
+          <small className="field-hint">{t.settings.noProxyHint}</small>
+        </label>
       </fieldset>
       {error && <p className="notice error" role="alert">{error}</p>}
       <footer className="dialog-actions"><button className="secondary" type="button" onClick={close} disabled={busy}>{t.common.cancel}</button>

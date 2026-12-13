@@ -777,6 +777,37 @@ input:not([type="checkbox"]):focus, select:focus {
 .input-row button { white-space: nowrap; }
 .fingerprints dd { font: 0.84rem var(--mono); }
 .command-block { margin-top: 12px; }
+.field-hint {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.78rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+.segmented-tabs {
+  display: inline-flex;
+  gap: 4px;
+  margin-top: 12px;
+  margin-bottom: 4px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--panel-subtle);
+  border: 1px solid var(--line);
+}
+.segmented-tab {
+  padding: 5px 11px;
+  font-size: 0.82rem;
+  border-radius: 6px;
+  color: var(--muted);
+  background: transparent;
+}
+.segmented-tab:hover:not(:disabled) { color: var(--ink); }
+.segmented-tab.is-active {
+  background: var(--panel);
+  color: var(--ink);
+  border-color: var(--line);
+  box-shadow: var(--shadow-xs);
+}
 pre {
   background: var(--panel-subtle);
   border: 1px solid var(--line);

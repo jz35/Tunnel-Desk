@@ -156,6 +156,12 @@ pub fn normalize_host(host: &str) -> AppResult<String> {
     Ok(host.to_ascii_lowercase())
 }
 
+pub const DEFAULT_NO_PROXY: &str = "localhost,127.0.0.1,::1";
+
+fn default_no_proxy() -> String {
+    DEFAULT_NO_PROXY.into()
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
@@ -163,6 +169,8 @@ pub struct AppSettings {
     pub close_to_tray: bool,
     pub default_proxy: ProxyConfig,
     pub diagnostic_url: String,
+    #[serde(default = "default_no_proxy")]
+    pub no_proxy: String,
 }
 
 impl Default for AppSettings {
@@ -172,7 +180,39 @@ impl Default for AppSettings {
             close_to_tray: true,
             default_proxy: ProxyConfig::default(),
             diagnostic_url: "https://example.com/".into(),
+            no_proxy: default_no_proxy(),
         }
+    }
+}
+
+pub fn normalize_no_proxy(input: &str) -> AppResult<String> {
+    if input.len() > 512 || input.chars().any(char::is_control) {
+        return Err(AppError::invalid_field(
+            "noProxy",
+            "NO_PROXY entries exceed length or contain control characters",
+        ));
+    }
+    let mut entries = Vec::new();
+    for raw in input.split(',') {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if !trimmed
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b".:_/*-".contains(&b))
+        {
+            return Err(AppError::invalid_field(
+                "noProxy",
+                "NO_PROXY entries may only contain hostnames, IP/CIDR ranges, wildcards, and ports",
+            ));
+        }
+        entries.push(trimmed);
+    }
+    if entries.is_empty() {
+        Ok(DEFAULT_NO_PROXY.into())
+    } else {
+        Ok(entries.join(","))
     }
 }
 
@@ -208,6 +248,7 @@ impl AppSettings {
             return Err(invalid());
         }
         self.diagnostic_url = url.to_string();
+        self.no_proxy = normalize_no_proxy(&self.no_proxy)?;
         Ok(self)
     }
 }

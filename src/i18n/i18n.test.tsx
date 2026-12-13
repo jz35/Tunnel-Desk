@@ -63,13 +63,22 @@ describe('i18n dictionary parity and helper formatting', () => {
       closeToTray: true,
       defaultProxy: englishServer.proxy,
       diagnosticUrl: 'http://example.com/',
+      noProxy: 'localhost',
     }, 'zh-CN')).toThrow('HTTPS')
     expect(() => validateSettings({
       revision: 1,
       closeToTray: true,
       defaultProxy: englishServer.proxy,
       diagnosticUrl: 'http://example.com/',
+      noProxy: 'localhost',
     }, 'en-US')).toThrow('HTTPS')
+    expect(() => validateSettings({
+      revision: 1,
+      closeToTray: true,
+      defaultProxy: englishServer.proxy,
+      diagnosticUrl: 'https://example.com/',
+      noProxy: 'localhost;whoami',
+    }, 'en-US')).toThrow('NO_PROXY')
   })
 })
 
@@ -131,6 +140,13 @@ describe('en-US component rendering and language switching', () => {
       check: 'curl -I https://example.com',
       clear: 'unset https_proxy',
       scope: 'current shell',
+      noProxy: 'localhost,127.0.0.1,::1',
+      fishEnable: 'set -gx https_proxy http://127.0.0.1:17892',
+      fishClear: 'set -e https_proxy',
+      gitCommand: 'git -c http.proxy=http://127.0.0.1:17892 <command>',
+      pipCommand: 'pip install --proxy http://127.0.0.1:17892 <package>',
+      dockerHint: 'docker build --build-arg https_proxy=http://127.0.0.1:17892 .',
+      huggingfaceHint: 'https_proxy=http://127.0.0.1:17892 huggingface-cli download <repo>',
     })
     const pendingKey: PendingHostKey = {
       serverId: englishServer.id,
@@ -159,6 +175,11 @@ describe('en-US component rendering and language switching', () => {
     expect(screen.getByText('Local Proxy Diagnostics')).toBeTruthy()
     expect(screen.getByText('Verify Server Host Key')).toBeTruthy()
     expect(hasCjk(container.textContent)).toBe(false)
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Fish' }))
+    expect(screen.getByText(/set -gx https_proxy/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('tab', { name: 'Git & Tools' }))
+    expect(screen.getByText(/huggingface-cli download/)).toBeTruthy()
   })
 
   it('switches language via SettingsDialog and ServerSidebar toggle', async () => {
@@ -182,6 +203,7 @@ describe('en-US component rendering and language switching', () => {
             closeToTray: true,
             defaultProxy: englishServer.proxy,
             diagnosticUrl: 'https://example.com/',
+            noProxy: 'localhost,127.0.0.1,::1',
           }}
           close={noop}
           save={save}

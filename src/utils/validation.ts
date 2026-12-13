@@ -31,7 +31,18 @@ export function validateSettings(settings: Settings, locale: Locale = 'zh-CN'): 
   if (target.protocol !== 'https:' || target.username || target.password || target.hash) {
     throw new Error(v.invalidDiagnosticUrlRules)
   }
-  return { ...settings, defaultProxy, diagnosticUrl: settings.diagnosticUrl.trim() }
+  const noProxy = normalizeNoProxy(settings.noProxy, v.invalidNoProxy)
+  return { ...settings, defaultProxy, diagnosticUrl: settings.diagnosticUrl.trim(), noProxy }
+}
+
+function normalizeNoProxy(value: string, errorMessage: string): string {
+  const trimmed = value.trim()
+  if (trimmed.length > 512) throw new Error(errorMessage)
+  const parts = trimmed.split(',').map(item => item.trim()).filter(Boolean)
+  for (const part of parts) {
+    if (!/^[A-Za-z0-9.:_/*-]+$/.test(part)) throw new Error(errorMessage)
+  }
+  return parts.length ? parts.join(',') : 'localhost,127.0.0.1,::1'
 }
 
 function checkPort(value: number, minimum: number, label: string, locale: Locale) {
