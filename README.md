@@ -191,6 +191,13 @@ Built macOS bundles are output to:
 
 ---
 
+## Roadmap & Contributing
+
+- [v0.2 Open-Source Roadmap](docs/v0.2-open-source-roadmap.md) — Upcoming milestones (`~/.ssh/config` import, `ssh-agent`, `ProxyJump`, live traffic metrics, and v0.3 local/remote forwarding)
+- [Good First Issues](docs/good-first-issues.md) — Curated starter tasks for new contributors
+
+---
+
 ## Contributing, Security & License
 
 - [Contributing Guide](CONTRIBUTING.md)

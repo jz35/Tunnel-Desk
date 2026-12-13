@@ -191,6 +191,13 @@ macOS 构建产物位于：
 
 ---
 
+## 演进路线与新手任务
+
+- [v0.2 开源演进路线图](docs/v0.2-open-source-roadmap.md) —— 包含 `~/.ssh/config` 导入、`ssh-agent`、`ProxyJump`、实时流量监控以及 v0.3 正向转发规划
+- [新手友好任务清单 (Good First Issues)](docs/good-first-issues.md) —— 边界清晰、适合首次参与贡献的任务列表
+
+---
+
 ## 参与贡献、安全与开源协议
 
 - [参与贡献指南 (CONTRIBUTING)](CONTRIBUTING.md)
