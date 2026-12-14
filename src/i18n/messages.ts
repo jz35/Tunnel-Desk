@@ -96,6 +96,16 @@ export interface Messages {
     trafficSparklineAria: string
     jumpHost: string
     viaJump: (target: string) => string
+    syncRemoteEnv: string
+    remoteEnvSynced: string
+    remoteEnvSyncFailed: string
+    remoteEnvPermitWarning: string
+    remoteEnvViewFix: string
+    setupSshKey: string
+    settingUpSshKey: string
+    keySetupReady: (alias: string) => string
+    keySetupConflictWarning: string
+    keySetupSuccessNotice: (alias: string, keyPath: string, switched: boolean) => string
   }
   activity: {
     title: string
@@ -148,6 +158,10 @@ export interface Messages {
     jumpKeyPath: string
     jumpHint: string
     chooseJumpKeyTitle: string
+    syncRemoteEnv: string
+    syncRemoteEnvHint: string
+    autoSetupSshKey: string
+    autoSetupSshKeyHint: string
   }
   credentialDialog: {
     title: (name: string) => string
@@ -200,6 +214,22 @@ export interface Messages {
     probeFailedFallback: string
     cancelFailedFallback: string
     phases: Record<'queued' | 'running' | 'finished', string>
+    remoteEnvSection: string
+    envFileLabel: string
+    envFileManaged: string
+    envFilePresent: string
+    envFileMissing: string
+    permitUserEnvLabel: string
+    usePamLabel: string
+    sessionProxyLabel: string
+    sessionProxyEffective: (value: string) => string
+    sessionProxyMissing: string
+    sshdStateEnabled: string
+    sshdStateDisabled: string
+    sshdStateUnknown: string
+    permitUserEnvWarning: string
+    copySshdFix: string
+    copiedFixNotice: string
   }
   proxyCommands: {
     title: string
@@ -208,6 +238,8 @@ export interface Messages {
     tabBash: string
     tabFish: string
     tabTools: string
+    tabIde: string
+    ideHint: string
     enable: string
     check: string
     clear: string
@@ -215,6 +247,9 @@ export interface Messages {
     pipCommand: string
     dockerHint: string
     huggingfaceHint: string
+    sshEnvEnable: string
+    sshEnvClear: string
+    sshdPermitEnvCommand: string
     noProxyNote: (list: string) => string
     copyAria: (label: string) => string
     copiedNotice: string
@@ -388,6 +423,17 @@ export const messages: Record<Locale, Messages> = {
       trafficSparklineAria: '隧道实时吞吐趋势图',
       jumpHost: '跳板机',
       viaJump: target => `经 ${target}`,
+      syncRemoteEnv: '同步 ~/.ssh/environment',
+      remoteEnvSynced: '已同步代理到远端 ~/.ssh/environment（适配 Remote IDE / 非交互式 SSH）。',
+      remoteEnvSyncFailed: '同步远端 ~/.ssh/environment 失败，非交互式 SSH 可能无法读取代理。',
+      remoteEnvPermitWarning: '远端 sshd 未启用 PermitUserEnvironment yes，非交互式 SSH 会话暂未加载 ~/.ssh/environment。',
+      remoteEnvViewFix: '查看修复命令',
+      setupSshKey: '配置免密私钥 & SSH Config',
+      settingUpSshKey: '正在配置免密登录…',
+      keySetupReady: alias => `已配置免密登录 · 本机可用 ssh ${alias}`,
+      keySetupConflictWarning: '检测到 ~/.ssh/config 中存在同端口 RemoteForward，若同时使用请移除重复项避免端口冲突。',
+      keySetupSuccessNotice: (alias, keyPath, switched) =>
+        `免密配置完成：公钥已写入远端，本机 SSH 别名「${alias}」（私钥：${keyPath}）${switched ? '，已切换为私钥认证' : ''}。`,
     },
     activity: {
       title: '最近活动',
@@ -440,6 +486,10 @@ export const messages: Record<Locale, Messages> = {
       jumpKeyPath: '跳板机私钥路径',
       jumpHint: '跳板机支持系统 ssh-agent 或无口令私钥，适合堡垒机与内网多跳场景。',
       chooseJumpKeyTitle: '选择跳板机 SSH 私钥',
+      syncRemoteEnv: '同步代理到远端 ~/.ssh/environment（适配 Remote IDE / 非交互式 SSH）',
+      syncRemoteEnvHint: '连接成功时写入受控代理块，断开时自动清理，防止残留死端口。需远端 sshd 开启 PermitUserEnvironment yes。',
+      autoSetupSshKey: '首次密码连接成功后自动配置免密公钥与本机 ~/.ssh/config',
+      autoSetupSshKeyHint: '私钥仅保存在本机 ~/.ssh/，仅将 .pub 公钥写入远端 authorized_keys，并更新本机 ~/.ssh/config 与认证方式。',
     },
     credentialDialog: {
       title: name => `连接 ${name}`,
@@ -496,6 +546,22 @@ export const messages: Record<Locale, Messages> = {
         running: '检查中',
         finished: '检查完成',
       },
+      remoteEnvSection: '非交互式 SSH / Remote IDE 环境检查',
+      envFileLabel: '~/.ssh/environment',
+      envFileManaged: '已包含 TunnelDesk 受控代理',
+      envFilePresent: '文件存在（未受控）',
+      envFileMissing: '未创建',
+      permitUserEnvLabel: 'PermitUserEnvironment',
+      usePamLabel: 'UsePAM',
+      sessionProxyLabel: '非交互式会话代理',
+      sessionProxyEffective: value => `已生效（${value}）`,
+      sessionProxyMissing: '未生效（非交互式会话未读到代理变量）',
+      sshdStateEnabled: '已开启 (yes)',
+      sshdStateDisabled: '未开启 (no)',
+      sshdStateUnknown: '无法确认（无权限读取 sshd_config）',
+      permitUserEnvWarning: '检测到 sshd 未开启 PermitUserEnvironment yes，Antigravity / VS Code Remote 等非交互式会话将无法读取 ~/.ssh/environment。',
+      copySshdFix: '复制安全修复命令（备份 + sshd -t 校验）',
+      copiedFixNotice: '已复制 sshd_config 修复命令到剪贴板。',
     },
     proxyCommands: {
       title: '远端代理命令',
@@ -504,6 +570,8 @@ export const messages: Record<Locale, Messages> = {
       tabBash: 'Bash / Zsh',
       tabFish: 'Fish',
       tabTools: 'Git 与常用工具',
+      tabIde: 'Remote IDE',
+      ideHint: '适用于 Antigravity / VS Code Remote / Cursor 等非交互式 SSH 会话（不会加载 ~/.bashrc）。',
       enable: '启用代理',
       check: '检查代理',
       clear: '清理变量',
@@ -511,6 +579,9 @@ export const messages: Record<Locale, Messages> = {
       pipCommand: 'Pip 临时代理',
       dockerHint: 'Docker Build 代理',
       huggingfaceHint: 'Hugging Face 下载',
+      sshEnvEnable: '写入 ~/.ssh/environment',
+      sshEnvClear: '清理 ~/.ssh/environment',
+      sshdPermitEnvCommand: '开启 sshd PermitUserEnvironment（含备份与校验）',
       noProxyNote: list => `当前 NO_PROXY 白名单：${list}`,
       copyAria: label => `复制${label}`,
       copiedNotice: '已复制到剪贴板。',
@@ -600,7 +671,7 @@ export const messages: Record<Locale, Messages> = {
       networkOrProxy: '网络或代理协商失败',
       tlsFailure: 'TLS 验证失败',
       timedOut: '检查超时',
-      toolUnavailable: '缺少 curl，代理未验证',
+      toolUnavailable: '缺少 curl 和 python3，代理未验证',
       execUnavailable: '无法执行远端检查，代理未验证',
       invalidOutput: '诊断输出异常',
       cancelled: '诊断已取消',
@@ -622,7 +693,7 @@ export const messages: Record<Locale, Messages> = {
       hostKeyConfirmationExpired: '指纹确认已过期。',
       forwardRequestRejected: '服务端拒绝反向转发。请检查远端端口和 SSH 转发策略。',
       listenerUnverified: 'SSH 服务端接受了转发，但未查到对应的远端监听，已停止连接。',
-      listenerToolUnavailable: '远端 SSH 会话找不到可用的 ss 或 netstat。请检查服务器上的工具和 PATH。',
+      listenerToolUnavailable: '远端 SSH 会话找不到可用的 ss 或 netstat，且无法读取 /proc/net/tcp。请检查服务器环境与 PATH。',
       listenerExecUnavailable: '无法通过 SSH 执行远端监听检查。请检查账号的远程命令权限和登录 shell。',
       listenerCheckTimedOut: '远端监听检查超时。请检查服务器响应后重试。',
       listenerOutputInvalid: '远端监听检查命令失败或返回了无法识别的输出。请检查 ss 或 netstat 的版本和输出。',
@@ -749,6 +820,17 @@ export const messages: Record<Locale, Messages> = {
       trafficSparklineAria: 'Tunnel throughput sparkline',
       jumpHost: 'Jump Host',
       viaJump: target => `via ${target}`,
+      syncRemoteEnv: 'Sync ~/.ssh/environment',
+      remoteEnvSynced: 'Synced proxy settings to remote ~/.ssh/environment (for Remote IDE / non-interactive SSH).',
+      remoteEnvSyncFailed: 'Failed to sync remote ~/.ssh/environment; non-interactive SSH sessions may lack proxy env.',
+      remoteEnvPermitWarning: 'Remote sshd does not enable PermitUserEnvironment yes, so non-interactive SSH sessions did not load ~/.ssh/environment.',
+      remoteEnvViewFix: 'View Fix Command',
+      setupSshKey: 'Setup SSH Key & ~/.ssh/config',
+      settingUpSshKey: 'Configuring SSH key…',
+      keySetupReady: alias => `Passwordless SSH ready · Run ssh ${alias}`,
+      keySetupConflictWarning: 'Detected an existing RemoteForward on the same port in ~/.ssh/config; remove the duplicate to avoid port conflicts.',
+      keySetupSuccessNotice: (alias, keyPath, switched) =>
+        `SSH key setup complete: public key installed, local SSH alias "${alias}" (key: ${keyPath})${switched ? ', switched to private-key auth' : ''}.`,
     },
     activity: {
       title: 'Recent Activity',
@@ -801,6 +883,10 @@ export const messages: Record<Locale, Messages> = {
       jumpKeyPath: 'Jump Private Key Path',
       jumpHint: 'Jump hosts support local ssh-agent or an unencrypted private key for bastion access.',
       chooseJumpKeyTitle: 'Select Jump Host SSH Private Key',
+      syncRemoteEnv: 'Sync proxy to remote ~/.ssh/environment (for Remote IDE / non-interactive SSH)',
+      syncRemoteEnvHint: 'Writes a managed block on connect and cleans it up on disconnect. Requires PermitUserEnvironment yes on sshd.',
+      autoSetupSshKey: 'Auto-configure SSH key & local ~/.ssh/config after first password login',
+      autoSetupSshKeyHint: 'Private key stays in local ~/.ssh/; only the .pub key is added to remote authorized_keys, then local ~/.ssh/config and auth method are updated.',
     },
     credentialDialog: {
       title: name => `Connect to ${name}`,
@@ -857,6 +943,22 @@ export const messages: Record<Locale, Messages> = {
         running: 'Running',
         finished: 'Finished',
       },
+      remoteEnvSection: 'Non-Interactive SSH / Remote IDE Environment',
+      envFileLabel: '~/.ssh/environment',
+      envFileManaged: 'Managed by TunnelDesk',
+      envFilePresent: 'Present (unmanaged)',
+      envFileMissing: 'Missing',
+      permitUserEnvLabel: 'PermitUserEnvironment',
+      usePamLabel: 'UsePAM',
+      sessionProxyLabel: 'Non-interactive Session Proxy',
+      sessionProxyEffective: value => `Active (${value})`,
+      sessionProxyMissing: 'Not active in non-interactive session',
+      sshdStateEnabled: 'Enabled (yes)',
+      sshdStateDisabled: 'Disabled (no)',
+      sshdStateUnknown: 'Unknown (sshd_config unreadable)',
+      permitUserEnvWarning: 'sshd has PermitUserEnvironment disabled, so Remote IDEs (Antigravity, VS Code Remote, Cursor) cannot read ~/.ssh/environment.',
+      copySshdFix: 'Copy Safe Fix Command (backup + sshd -t)',
+      copiedFixNotice: 'Copied sshd_config fix command to clipboard.',
     },
     proxyCommands: {
       title: 'Remote Proxy Commands',
@@ -865,6 +967,8 @@ export const messages: Record<Locale, Messages> = {
       tabBash: 'Bash / Zsh',
       tabFish: 'Fish',
       tabTools: 'Git & Tools',
+      tabIde: 'Remote IDE',
+      ideHint: 'For non-interactive SSH sessions used by Antigravity, VS Code Remote, and Cursor (which skip ~/.bashrc).',
       enable: 'Enable Proxy',
       check: 'Verify Proxy',
       clear: 'Unset Variables',
@@ -872,6 +976,9 @@ export const messages: Record<Locale, Messages> = {
       pipCommand: 'Pip Install via Proxy',
       dockerHint: 'Docker Build Args',
       huggingfaceHint: 'Hugging Face CLI Download',
+      sshEnvEnable: 'Write ~/.ssh/environment',
+      sshEnvClear: 'Clean ~/.ssh/environment',
+      sshdPermitEnvCommand: 'Enable sshd PermitUserEnvironment (with backup & sshd -t)',
       noProxyNote: list => `Active NO_PROXY bypass list: ${list}`,
       copyAria: label => `Copy ${label}`,
       copiedNotice: 'Copied to clipboard.',
@@ -961,7 +1068,7 @@ export const messages: Record<Locale, Messages> = {
       networkOrProxy: 'Network or Proxy Failed',
       tlsFailure: 'TLS Verification Failed',
       timedOut: 'Timed Out',
-      toolUnavailable: 'curl Missing (Unverified)',
+      toolUnavailable: 'curl and python3 Missing (Unverified)',
       execUnavailable: 'Remote Exec Unavailable (Unverified)',
       invalidOutput: 'Invalid Probe Output',
       cancelled: 'Diagnostics Cancelled',
@@ -983,7 +1090,7 @@ export const messages: Record<Locale, Messages> = {
       hostKeyConfirmationExpired: 'Host key confirmation expired.',
       forwardRequestRejected: 'Server rejected reverse port forwarding. Check the remote port and sshd AllowTcpForwarding policy.',
       listenerUnverified: 'Server accepted forwarding, but the remote listener could not be verified; stopped tunnel.',
-      listenerToolUnavailable: 'Neither ss nor netstat was found on the remote host. Check PATH and installed utilities.',
+      listenerToolUnavailable: 'Neither ss, netstat, nor readable /proc/net/tcp was found on the remote host. Check the remote environment and PATH.',
       listenerExecUnavailable: 'Unable to run remote listener check over SSH exec. Check command permissions.',
       listenerCheckTimedOut: 'Remote listener verification timed out. Please try again.',
       listenerOutputInvalid: 'Remote listener verification command returned unrecognized output.',

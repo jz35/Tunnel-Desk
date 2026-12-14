@@ -2,7 +2,7 @@ mod support;
 
 use std::{
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
     },
     time::Duration,
@@ -14,6 +14,7 @@ use russh::{
     server,
 };
 use support::{TestContext, new_server, replace};
+use tempfile::tempdir;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
@@ -25,7 +26,8 @@ use tunneldesk::{
     error::{ErrorCode, FailureStage},
     events::{ConnectionEvent, ConnectionState},
     host_keys::HostKeyDecision,
-    models::{CredentialUpdate, SaveServerInput},
+    models::{AuthMethod, CredentialUpdate, SaveServerInput},
+    ssh::SshdDirectiveState,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -36,6 +38,11 @@ enum ListenerFixture {
     Public,
     Netstat,
     NetstatHiddenIpv6,
+    ProcNet,
+    ProcNetNoCurl,
+    ProcNetIpv6Absent,
+    ProcNetHiddenIpv6,
+    ProcNetPublic,
     Occupied,
     ExecDenied,
     ToolsMissing,
@@ -45,7 +52,10 @@ enum ListenerFixture {
 impl ListenerFixture {
     fn expected_error(self) -> Option<ErrorCode> {
         match self {
-            Self::Public | Self::NetstatHiddenIpv6 => Some(ErrorCode::ListenerAddressMismatch),
+            Self::Public
+            | Self::NetstatHiddenIpv6
+            | Self::ProcNetHiddenIpv6
+            | Self::ProcNetPublic => Some(ErrorCode::ListenerAddressMismatch),
             Self::Occupied => Some(ErrorCode::ListenerPortInUse),
             Self::ExecDenied => Some(ErrorCode::ListenerExecUnavailable),
             Self::ToolsMissing => Some(ErrorCode::ListenerToolUnavailable),
@@ -62,6 +72,7 @@ struct SshFixture {
     listener: ListenerFixture,
     diagnostic_status: u16,
     stalled_probe: Option<tokio::sync::oneshot::Sender<()>>,
+    exec_log: Option<Arc<Mutex<Vec<String>>>>,
 }
 
 impl SshFixture {
@@ -96,8 +107,47 @@ impl SshFixture {
                 }
                 return (0, output);
             }
+            ListenerFixture::ProcNet
+            | ListenerFixture::ProcNetNoCurl
+            | ListenerFixture::ProcNetIpv6Absent
+            | ListenerFixture::ProcNetHiddenIpv6
+            | ListenerFixture::ProcNetPublic
+                if command.contains("cat /proc/net/tcp") =>
+            {
+                output.push_str(
+                    "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n",
+                );
+                if let Some(port) = port {
+                    let hex_addr = if self.listener == ListenerFixture::ProcNetPublic {
+                        "00000000"
+                    } else {
+                        "0100007F"
+                    };
+                    output.push_str(&format!(
+                        "   0: {hex_addr}:{port:04X} 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 12345\n",
+                    ));
+                }
+                if self.listener == ListenerFixture::ProcNetIpv6Absent {
+                    output.push_str("\nTUNNELDESK_TCP6\nTUNNELDESK_TCP6_ABSENT\n");
+                } else {
+                    output.push_str("\nTUNNELDESK_TCP6\nsl local_address remote_address st\n");
+                    if self.listener == ListenerFixture::ProcNetHiddenIpv6
+                        && let Some(port) = port
+                    {
+                        output.push_str(&format!(
+                            "0: 00000000000000000000000000000000:{port:04X} 00000000000000000000000000000000:0000 0A\n",
+                        ));
+                    }
+                }
+                return (0, output);
+            }
             ListenerFixture::Netstat
             | ListenerFixture::NetstatHiddenIpv6
+            | ListenerFixture::ProcNet
+            | ListenerFixture::ProcNetNoCurl
+            | ListenerFixture::ProcNetIpv6Absent
+            | ListenerFixture::ProcNetHiddenIpv6
+            | ListenerFixture::ProcNetPublic
             | ListenerFixture::ToolsMissing => {
                 return (127, output);
             }
@@ -156,14 +206,36 @@ impl server::Handler for SshFixture {
             return Ok(());
         }
         session.channel_success(channel)?;
+        let cmd_str = std::str::from_utf8(command).unwrap();
+        if let Some(log) = &self.exec_log {
+            log.lock().unwrap().push(cmd_str.to_owned());
+        }
         let (status, output) = if command.starts_with(b"command -v curl ") {
             if let Some(stalled) = self.stalled_probe.take() {
                 let _ = stalled.send(());
                 return Ok(());
             }
+            if self.listener == ListenerFixture::ProcNetNoCurl {
+                (127, String::new())
+            } else {
+                (0, self.diagnostic_status.to_string())
+            }
+        } else if command.starts_with(b"/bin/sh -c 'P=\"\"; for c in python3 ") {
             (0, self.diagnostic_status.to_string())
+        } else if cmd_str.contains("TD_ENV_START") {
+            let port = self.port.unwrap_or(17892);
+            (
+                0,
+                format!(
+                    "TD_ENV_START\nHTTP_PROXY=http://127.0.0.1:{port}\nHTTPS_PROXY=http://127.0.0.1:{port}\nALL_PROXY=\nNO_PROXY=localhost,127.0.0.1,::1\nENV_FILE_EXISTS=1\nENV_FILE_MANAGED=1\nTD_SSHD_T\npermituserenvironment yes\nusepam no\nTD_SSHD_CFG\nTD_ENV_END\n"
+                ),
+            )
+        } else if cmd_str.contains("environment.td.") {
+            (0, String::new())
+        } else if cmd_str.contains("authorized_keys") {
+            (0, "ADDED\n".into())
         } else {
-            self.listener_output(std::str::from_utf8(command).unwrap())
+            self.listener_output(cmd_str)
         };
         if !output.is_empty() {
             session.data(channel, output.into_bytes())?;
@@ -232,6 +304,31 @@ async fn netstat_verifies_forwarding_and_cleanup_when_ss_is_missing() {
 #[tokio::test]
 async fn netstat_fallback_rejects_an_ipv6_listener_visible_only_in_proc() {
     exercise_tunnel(ListenerFixture::NetstatHiddenIpv6).await;
+}
+
+#[tokio::test]
+async fn proc_net_verifies_forwarding_and_cleanup_when_ss_and_netstat_are_missing() {
+    exercise_tunnel(ListenerFixture::ProcNet).await;
+}
+
+#[tokio::test]
+async fn remote_https_probe_falls_back_to_python3_when_curl_is_missing() {
+    exercise_tunnel(ListenerFixture::ProcNetNoCurl).await;
+}
+
+#[tokio::test]
+async fn proc_net_verifies_forwarding_when_ipv6_is_disabled() {
+    exercise_tunnel(ListenerFixture::ProcNetIpv6Absent).await;
+}
+
+#[tokio::test]
+async fn proc_net_rejects_an_ipv6_listener_in_proc_net_tcp6() {
+    exercise_tunnel(ListenerFixture::ProcNetHiddenIpv6).await;
+}
+
+#[tokio::test]
+async fn proc_net_rejects_a_public_ipv4_listener() {
+    exercise_tunnel(ListenerFixture::ProcNetPublic).await;
 }
 
 #[tokio::test]
@@ -323,6 +420,7 @@ async fn exercise_reconnect(
                 listener: ListenerFixture::Ss,
                 diagnostic_status: 403,
                 stalled_probe: stalled_probe.take(),
+                exec_log: None,
             };
             let _ = server::run_stream(
                 Arc::new(server::Config {
@@ -465,6 +563,7 @@ async fn exercise_tunnel(listener_fixture: ListenerFixture) {
         listener: listener_fixture,
         diagnostic_status: 200,
         stalled_probe: None,
+        exec_log: None,
     };
     let server_task = tokio::spawn(async move {
         let (socket, _) = listener.accept().await.unwrap();
@@ -547,7 +646,10 @@ async fn exercise_tunnel(listener_fixture: ListenerFixture) {
         assert!(cleanup.local_cleanup_complete);
         let forwarding_was_requested = matches!(
             listener_fixture,
-            ListenerFixture::Public | ListenerFixture::NetstatHiddenIpv6
+            ListenerFixture::Public
+                | ListenerFixture::NetstatHiddenIpv6
+                | ListenerFixture::ProcNetHiddenIpv6
+                | ListenerFixture::ProcNetPublic
         );
         assert_eq!(
             cleanup.remote_listener_release_confirmed,
@@ -667,4 +769,189 @@ async fn shutdown_cancels_a_stalled_ssh_handshake() {
             .unwrap()
             .contains("transient")
     );
+}
+
+#[tokio::test]
+async fn sync_remote_env_writes_inspects_and_clears_on_disconnect() {
+    let fixture = TestContext::new();
+    let app = fixture.open().await;
+    let service = app.service().clone();
+    let proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let ssh_addr = listener.local_addr().unwrap();
+    let authenticated = Arc::new(AtomicUsize::new(0));
+    let (forwarded, mut channel_ready) = tokio::sync::mpsc::unbounded_channel();
+    let exec_log = Arc::new(Mutex::new(Vec::new()));
+    let handler = SshFixture {
+        authenticated,
+        forwarded,
+        port: None,
+        listener: ListenerFixture::Ss,
+        diagnostic_status: 200,
+        stalled_probe: None,
+        exec_log: Some(Arc::clone(&exec_log)),
+    };
+    let server_task = tokio::spawn(async move {
+        let (socket, _) = listener.accept().await.unwrap();
+        let key = PrivateKey::from(Ed25519Keypair::from_seed(&[42; 32]));
+        let config = Arc::new(server::Config {
+            keys: vec![key],
+            ..Default::default()
+        });
+        let _ = server::run_stream(config, socket, handler)
+            .await
+            .unwrap()
+            .await;
+    });
+
+    let mut input = new_server(replace("fixture-password"));
+    input.draft.host = "127.0.0.1".into();
+    input.draft.ssh_port = ssh_addr.port();
+    input.draft.proxy.port = proxy.local_addr().unwrap().port();
+    input.draft.sync_remote_env = true;
+    let server = service.save(input).await.unwrap().value;
+    let mut events = service.subscribe_connections();
+    let operation = service.connect(server.id, None).await.unwrap();
+    let pending = next(&mut events, ConnectionState::AwaitingHostKey)
+        .await
+        .pending_host_key
+        .unwrap();
+    service
+        .confirm_host_key(
+            pending.context,
+            pending.request_id,
+            HostKeyDecision::AcceptOnce,
+        )
+        .unwrap();
+    next(&mut events, ConnectionState::Connected).await;
+    let _handle = channel_ready.recv().await.unwrap();
+
+    let status = timeout(Duration::from_secs(4), async {
+        loop {
+            if let Some(status) = service.connection_snapshot(server.id).remote_env_status {
+                return status;
+            }
+            let _ = events.recv().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(status.synced);
+    assert_eq!(status.permit_user_environment, SshdDirectiveState::Enabled);
+    assert_eq!(status.use_pam, SshdDirectiveState::Disabled);
+    assert!(status.effective_in_session);
+
+    let inspected = service.inspect_remote_env(server.id, operation).await.unwrap();
+    assert!(inspected.env_file_managed);
+    assert!(inspected.effective_for_port);
+
+    let report = service.disconnect(server.id, operation).await.unwrap();
+    assert!(report.local_cleanup_complete);
+    timeout(Duration::from_secs(5), server_task)
+        .await
+        .unwrap()
+        .unwrap();
+
+    let commands = exec_log.lock().unwrap().clone();
+    assert!(commands.iter().any(|cmd| {
+        cmd.contains("environment.td.")
+            && cmd.contains("# >>> TunnelDesk managed >>>")
+            && cmd.contains("HTTPS_PROXY=http://127.0.0.1:17892")
+    }));
+    assert!(commands.iter().any(|cmd| {
+        cmd.contains("environment.td.") && !cmd.contains("HTTPS_PROXY=")
+    }));
+    app.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn setup_ssh_key_in_dir_installs_key_updates_config_and_promotes_server() {
+    let fixture = TestContext::new();
+    let app = fixture.open().await;
+    let service = app.service().clone();
+    let proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let ssh_addr = listener.local_addr().unwrap();
+    let authenticated = Arc::new(AtomicUsize::new(0));
+    let (forwarded, mut channel_ready) = tokio::sync::mpsc::unbounded_channel();
+    let exec_log = Arc::new(Mutex::new(Vec::new()));
+    let handler = SshFixture {
+        authenticated,
+        forwarded,
+        port: None,
+        listener: ListenerFixture::Ss,
+        diagnostic_status: 200,
+        stalled_probe: None,
+        exec_log: Some(Arc::clone(&exec_log)),
+    };
+    let server_task = tokio::spawn(async move {
+        let (socket, _) = listener.accept().await.unwrap();
+        let key = PrivateKey::from(Ed25519Keypair::from_seed(&[42; 32]));
+        let config = Arc::new(server::Config {
+            keys: vec![key],
+            ..Default::default()
+        });
+        let _ = server::run_stream(config, socket, handler)
+            .await
+            .unwrap()
+            .await;
+    });
+
+    let mut input = new_server(replace("fixture-password"));
+    input.draft.name = "Lab GPU".into();
+    input.draft.host = "127.0.0.1".into();
+    input.draft.ssh_port = ssh_addr.port();
+    input.draft.proxy.port = proxy.local_addr().unwrap().port();
+    let server = service.save(input).await.unwrap().value;
+    let mut events = service.subscribe_connections();
+    let operation = service.connect(server.id, None).await.unwrap();
+    let pending = next(&mut events, ConnectionState::AwaitingHostKey)
+        .await
+        .pending_host_key
+        .unwrap();
+    service
+        .confirm_host_key(
+            pending.context,
+            pending.request_id,
+            HostKeyDecision::AcceptOnce,
+        )
+        .unwrap();
+    next(&mut events, ConnectionState::Connected).await;
+    let _handle = channel_ready.recv().await.unwrap();
+
+    let temp_ssh = tempdir().unwrap();
+    let report = service
+        .setup_ssh_key_in_dir(server.id, operation, temp_ssh.path())
+        .await
+        .unwrap();
+    assert!(report.created_new_key);
+    assert!(report.remote_key_added);
+    assert!(report.ssh_config_updated);
+    assert!(report.switched_to_private_key);
+    assert_eq!(report.ssh_config_alias, "Lab-GPU");
+
+    let pub_key = std::fs::read_to_string(temp_ssh.path().join("id_ed25519.pub")).unwrap();
+    let ssh_cfg = std::fs::read_to_string(temp_ssh.path().join("config")).unwrap();
+    assert!(ssh_cfg.contains("Host Lab-GPU"));
+    assert!(ssh_cfg.contains("IdentityFile "));
+
+    let commands = exec_log.lock().unwrap().clone();
+    assert!(commands.iter().any(|cmd| {
+        cmd.contains("authorized_keys") && cmd.contains(pub_key.trim())
+    }));
+
+    let updated = service.get(server.id).await.unwrap();
+    assert_eq!(updated.draft.auth_method, AuthMethod::PrivateKey);
+    assert_eq!(
+        updated.draft.key_path.as_deref(),
+        Some(temp_ssh.path().join("id_ed25519").as_path())
+    );
+    assert!(!updated.has_saved_credential);
+
+    service.disconnect(server.id, operation).await.unwrap();
+    timeout(Duration::from_secs(5), server_task)
+        .await
+        .unwrap()
+        .unwrap();
+    app.shutdown().await.unwrap();
 }

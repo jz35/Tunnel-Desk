@@ -75,6 +75,8 @@ fn draft() -> ServerDraft {
         proxy: ProxyConfig::default(),
         remote_port: 17892,
         auto_reconnect: true,
+        sync_remote_env: false,
+        auto_setup_ssh_key: false,
     }
 }
 

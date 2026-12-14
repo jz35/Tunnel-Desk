@@ -6,6 +6,8 @@ use crate::{
     error::{ErrorCode, FailureStage},
     host_keys::PendingHostKey,
     models::ServerId,
+    ssh::RemoteEnvSyncStatus,
+    ssh_keys::SshKeySetupReport,
 };
 
 pub type OperationId = Uuid;
@@ -56,6 +58,8 @@ pub struct ConnectionSnapshot {
     pub health_stale: bool,
     pub cleanup: Option<DisconnectReport>,
     pub pending_host_key: Option<PendingHostKey>,
+    pub remote_env_status: Option<RemoteEnvSyncStatus>,
+    pub key_setup_status: Option<SshKeySetupReport>,
 }
 
 fn serialize_sequence<S: serde::Serializer>(seq: &u64, serializer: S) -> Result<S::Ok, S::Error> {
@@ -81,6 +85,8 @@ impl ConnectionSnapshot {
             health_stale: false,
             cleanup: None,
             pending_host_key: None,
+            remote_env_status: None,
+            key_setup_status: None,
         }
     }
 }

@@ -13,6 +13,7 @@ export type JumpHostConfig = {
 export type ServerDraft = {
   name: string; host: string; sshPort: number; username: string; authMethod: AuthMethod
   keyPath: string | null; jumpHost: JumpHostConfig | null; proxy: ProxyConfig; remotePort: number; autoReconnect: boolean
+  syncRemoteEnv: boolean; autoSetupSshKey: boolean
 }
 export type Server = ServerDraft & { id: string; revision: number; hasSavedCredential: boolean }
 export type Settings = { revision: number; closeToTray: boolean; defaultProxy: ProxyConfig; diagnosticUrl: string; noProxy: string }
@@ -27,11 +28,38 @@ export type ConnectionState = 'disconnected' | 'checkingProxy' | 'connecting' | 
   | 'authenticating' | 'openingForward' | 'connected' | 'waitingRetry' | 'disconnecting' | 'cleaningUp' | 'failed'
 export type Health = 'unknown' | 'unverified' | 'checking' | 'healthy' | 'degraded'
 export type DisconnectReport = { localCleanupComplete: boolean; remoteListenerReleaseConfirmed: boolean | null }
+export type SshdDirectiveState = 'enabled' | 'disabled' | 'unknown'
+export type RemoteEnvInspection = {
+  envFileExists: boolean
+  envFileManaged: boolean
+  permitUserEnvironment: SshdDirectiveState
+  usePam: SshdDirectiveState
+  activeProxyEnv: string | null
+  activeNoProxy: string | null
+  effectiveForPort: boolean
+}
+export type RemoteEnvSyncStatus = {
+  synced: boolean
+  permitUserEnvironment: SshdDirectiveState
+  usePam: SshdDirectiveState
+  effectiveInSession: boolean
+}
+export type SshKeySetupReport = {
+  keyPath: string
+  createdNewKey: boolean
+  remoteKeyAdded: boolean
+  sshConfigPath: string
+  sshConfigAlias: string
+  sshConfigUpdated: boolean
+  switchedToPrivateKey: boolean
+  remoteForwardConflict: boolean
+}
 export type ConnectionSnapshot = Omit<Context, 'operationId'> & {
   operationId: string | null; seq: string; state: ConnectionState; health: Health; connectedAt: string | null
   lastError: string | null; failureStage: string | null; retryAt: string | null; checkedAt: string | null
   checkedTarget: string | null; checkOutcome: ProbeOutcome | null; healthStale: boolean
   cleanup: DisconnectReport | null; pendingHostKey: PendingHostKey | null
+  remoteEnvStatus: RemoteEnvSyncStatus | null; keySetupStatus: SshKeySetupReport | null
 }
 export type ProbeOutcome = 'success' | 'redirect' | 'targetRejected' | 'targetError' | 'proxyUnavailable'
   | 'networkOrProxy' | 'tlsFailure' | 'timedOut' | 'toolUnavailable' | 'execUnavailable' | 'invalidOutput' | 'cancelled'
@@ -49,6 +77,7 @@ export type ProxyCommands = {
   enable: string; clear: string; check: string; scope: string
   noProxy: string; fishEnable: string; fishClear: string
   gitCommand: string; pipCommand: string; dockerHint: string; huggingfaceHint: string
+  sshEnvEnable: string; sshEnvClear: string; sshdPermitEnvCommand: string
 }
 export type PublicError = { code: string; message: string; field: string | null; retryable: boolean }
 export type TrafficMetrics = {

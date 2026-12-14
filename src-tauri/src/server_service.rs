@@ -1,12 +1,14 @@
 use std::{
     future::Future,
+    path::PathBuf,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
+    time::Duration,
 };
 
-use tokio::sync::{Mutex, broadcast};
+use tokio::sync::{Mutex, broadcast, oneshot};
 use uuid::Uuid;
 
 use crate::{
@@ -19,11 +21,14 @@ use crate::{
     events::{ConnectionEvent, ConnectionSnapshot, DisconnectReport, OperationId, TrafficSnapshot},
     host_keys::{HostKeyContext, HostKeyDecision, HostKeyService},
     models::{
-        AppSettings, CredentialUpdate, MutationResult, Revision, SaveServerInput, SecretString,
-        ServerId, ServerView, identity_changed,
+        AppSettings, AuthMethod, CredentialUpdate, MutationResult, Revision, SaveServerInput,
+        SecretString, ServerDraft, ServerId, ServerView, identity_changed,
     },
+    ssh::RemoteEnvInspection,
+    ssh_config::{SshConfigUpsert, upsert_ssh_config_entry},
+    ssh_keys::{LocalSshKey, SshKeySetupReport, default_ssh_dir, ensure_local_ed25519_key},
     storage::Storage,
-    tunnel::{TunnelManager, supervisor},
+    tunnel::{RemoteSessionOp, TunnelManager, supervisor},
 };
 
 pub struct ServerService {
@@ -31,6 +36,7 @@ pub struct ServerService {
     credentials: AppResult<CredentialWorker>,
     gate: Arc<Mutex<()>>,
     closing: AtomicBool,
+    catalog_events: broadcast::Sender<()>,
     pub(crate) tunnels: TunnelManager,
     pub(crate) host_keys: HostKeyService,
     pub(crate) diagnostics: Diagnostics,
@@ -43,10 +49,15 @@ impl ServerService {
             credentials,
             gate: Arc::new(Mutex::new(())),
             closing: AtomicBool::new(false),
+            catalog_events: broadcast::channel(16).0,
             tunnels: TunnelManager::default(),
             host_keys: HostKeyService::default(),
             diagnostics: Diagnostics::default(),
         }
+    }
+
+    pub fn subscribe_catalog(&self) -> broadcast::Receiver<()> {
+        self.catalog_events.subscribe()
     }
 
     pub(crate) fn storage(&self) -> &Storage {
@@ -66,7 +77,7 @@ impl ServerService {
         }
         let config = self.storage.get_server(id).await?;
         self.ensure_running()?;
-        let (operation, probes) = self.tunnels.register(id);
+        let (operation, probes, remote_ops) = self.tunnels.register(id);
         let operation_id = operation.context.operation_id;
         tokio::spawn(supervisor::run(
             Arc::clone(self),
@@ -74,6 +85,7 @@ impl ServerService {
             config,
             supplied,
             probes,
+            remote_ops,
         ));
         Ok(operation_id)
     }
@@ -166,6 +178,173 @@ impl ServerService {
 
     pub fn subscribe_diagnostics(&self) -> broadcast::Receiver<DiagnosticSnapshot> {
         self.diagnostics.subscribe()
+    }
+
+    pub async fn inspect_remote_env(
+        &self,
+        id: ServerId,
+        operation: OperationId,
+    ) -> AppResult<RemoteEnvInspection> {
+        self.ensure_running()?;
+        let (active, _) = self
+            .tunnels
+            .connected(id)
+            .filter(|(_, context)| context.operation_id == operation)
+            .ok_or_else(stale_operation)?;
+        let (reply, rx) = oneshot::channel();
+        active
+            .remote_ops
+            .try_send(RemoteSessionOp::InspectRemoteEnv { reply })
+            .map_err(|_| stale_operation())?;
+        tokio::select! {
+            biased;
+            _ = active.stop.cancelled() => Err(crate::host_keys::cancelled()),
+            res = tokio::time::timeout(Duration::from_secs(20), rx) => match res {
+                Ok(Ok(inner)) => inner,
+                Ok(Err(_)) => Err(stale_operation()),
+                Err(_) => Err(AppError::new(ErrorCode::SshTimeout, "Remote environment inspection timed out")),
+            }
+        }
+    }
+
+    pub async fn setup_ssh_key(
+        self: &Arc<Self>,
+        id: ServerId,
+        operation: OperationId,
+    ) -> AppResult<SshKeySetupReport> {
+        let ssh_dir = default_ssh_dir()?;
+        self.setup_ssh_key_in_dir(id, operation, &ssh_dir).await
+    }
+
+    pub async fn setup_ssh_key_in_dir(
+        self: &Arc<Self>,
+        id: ServerId,
+        operation: OperationId,
+        ssh_dir: &std::path::Path,
+    ) -> AppResult<SshKeySetupReport> {
+        self.ensure_running()?;
+        let (active, context) = self
+            .tunnels
+            .connected(id)
+            .filter(|(_, context)| context.operation_id == operation)
+            .ok_or_else(stale_operation)?;
+        let server = self.storage.get_server(id).await?;
+        let key = self.prepare_local_ssh_key_in(ssh_dir).await?;
+
+        let (reply, rx) = oneshot::channel();
+        active
+            .remote_ops
+            .try_send(RemoteSessionOp::InstallAuthorizedKey {
+                public_key: key.public_key_line.clone(),
+                reply,
+            })
+            .map_err(|_| stale_operation())?;
+        let remote_added = tokio::select! {
+            biased;
+            _ = active.stop.cancelled() => return Err(crate::host_keys::cancelled()),
+            res = tokio::time::timeout(Duration::from_secs(20), rx) => match res {
+                Ok(Ok(inner)) => inner?,
+                Ok(Err(_)) => return Err(stale_operation()),
+                Err(_) => return Err(AppError::new(ErrorCode::SshTimeout, "Remote SSH key installation timed out")),
+            }
+        };
+
+        self.finalize_ssh_key_setup_in(ssh_dir, context, &server.view.draft, &key, remote_added)
+            .await
+    }
+
+    pub(crate) async fn prepare_local_ssh_key(&self) -> AppResult<LocalSshKey> {
+        let ssh_dir = default_ssh_dir()?;
+        self.prepare_local_ssh_key_in(&ssh_dir).await
+    }
+
+    async fn prepare_local_ssh_key_in(&self, ssh_dir: &std::path::Path) -> AppResult<LocalSshKey> {
+        let dir = ssh_dir.to_path_buf();
+        tokio::task::spawn_blocking(move || ensure_local_ed25519_key(&dir))
+            .await
+            .map_err(|_| AppError::new(ErrorCode::Storage, "Failed to prepare local SSH key"))?
+    }
+
+    pub(crate) async fn finalize_ssh_key_setup(
+        self: &Arc<Self>,
+        context: HostKeyContext,
+        draft: &ServerDraft,
+        key: &LocalSshKey,
+        remote_key_added: bool,
+    ) -> AppResult<SshKeySetupReport> {
+        let ssh_dir = default_ssh_dir()?;
+        self.finalize_ssh_key_setup_in(&ssh_dir, context, draft, key, remote_key_added)
+            .await
+    }
+
+    async fn finalize_ssh_key_setup_in(
+        self: &Arc<Self>,
+        ssh_dir: &std::path::Path,
+        context: HostKeyContext,
+        draft: &ServerDraft,
+        key: &LocalSshKey,
+        remote_key_added: bool,
+    ) -> AppResult<SshKeySetupReport> {
+        let config_path = ssh_dir.join("config");
+        let upsert_input = SshConfigUpsert {
+            preferred_alias: draft.name.clone(),
+            host: draft.host.clone(),
+            ssh_port: draft.ssh_port,
+            username: draft.username.clone(),
+            key_path: key.private_key_path.clone(),
+            jump_host: draft.jump_host.clone(),
+            remote_port: draft.remote_port,
+        };
+        let config_path_clone = config_path.clone();
+        let config_result = tokio::task::spawn_blocking(move || {
+            upsert_ssh_config_entry(&config_path_clone, &upsert_input)
+        })
+        .await
+        .map_err(|_| AppError::new(ErrorCode::Storage, "Failed to update local SSH config"))??;
+
+        let switched_to_private_key = self
+            .promote_to_private_key(context.server_id, key.private_key_path.clone())
+            .await?;
+
+        let report = SshKeySetupReport {
+            key_path: key.private_key_path.to_string_lossy().into_owned(),
+            created_new_key: key.created_new,
+            remote_key_added,
+            ssh_config_path: config_path.to_string_lossy().into_owned(),
+            ssh_config_alias: config_result.alias,
+            ssh_config_updated: config_result.updated,
+            switched_to_private_key,
+            remote_forward_conflict: config_result.remote_forward_conflict,
+        };
+        self.tunnels.set_key_setup_status(context, report.clone());
+        Ok(report)
+    }
+
+    pub(crate) async fn promote_to_private_key(
+        self: &Arc<Self>,
+        id: ServerId,
+        key_path: PathBuf,
+    ) -> AppResult<bool> {
+        self.mutate_server(Some(id), move |service| async move {
+            let _write = service.gate.lock().await;
+            service.ensure_running()?;
+            let record = service.storage.get_server(id).await?;
+            if record.view.draft.auth_method != AuthMethod::Password {
+                return Ok(false);
+            }
+            let mut draft = record.view.draft;
+            draft.auth_method = AuthMethod::PrivateKey;
+            draft.key_path = Some(key_path);
+            draft.auto_setup_ssh_key = false;
+            service
+                .storage
+                .save_server_tx(id, Some(record.view.revision), draft, None)
+                .await?;
+            let _ = service.drain_cleanup().await;
+            let _ = service.catalog_events.send(());
+            Ok(true)
+        })
+        .await
     }
 
     pub async fn proxy_commands(

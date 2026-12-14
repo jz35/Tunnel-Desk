@@ -88,6 +88,7 @@ fn bridge(window: WebviewWindow, service: &ServerService, stop: CancellationToke
     let mut connections = service.subscribe_connections();
     let mut diagnostics = service.subscribe_diagnostics();
     let mut traffic = service.subscribe_traffic();
+    let mut catalog = service.subscribe_catalog();
     tauri::async_runtime::spawn(async move {
         loop {
             tokio::select! {
@@ -105,6 +106,10 @@ fn bridge(window: WebviewWindow, service: &ServerService, stop: CancellationToke
                 event = traffic.recv() => match event {
                     Ok(snapshot) => { let _ = window.emit_to("main", "traffic_updated", snapshot); }
                     Err(RecvError::Lagged(_)) => {}
+                    Err(RecvError::Closed) => break,
+                },
+                event = catalog.recv() => match event {
+                    Ok(()) | Err(RecvError::Lagged(_)) => { let _ = window.emit_to("main", "sync_required", ()); }
                     Err(RecvError::Closed) => break,
                 }
             }
@@ -228,6 +233,8 @@ pub fn run() {
             commands::diagnose_server,
             commands::get_diagnostic_snapshot,
             commands::cancel_diagnostic,
+            commands::inspect_remote_env,
+            commands::setup_ssh_key,
             commands::get_proxy_commands,
             commands::get_settings,
             commands::save_settings,
@@ -251,6 +258,14 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("TunnelDesk starting desktop runtime");
     app.run(|handle, event| {
+        #[cfg(target_os = "macos")]
+        if let RunEvent::Reopen {
+            has_visible_windows: false,
+            ..
+        } = event
+        {
+            show_main_window(handle);
+        }
         if let RunEvent::ExitRequested { api, .. } = event
             && !handle
                 .state::<DesktopState>()

@@ -150,6 +150,8 @@ async fn main() -> Result<()> {
                 },
                 remote_port: args.remote_port,
                 auto_reconnect: args.verify_reconnect,
+                sync_remote_env: false,
+                auto_setup_ssh_key: false,
             },
             credential_update: CredentialUpdate::Keep,
         })

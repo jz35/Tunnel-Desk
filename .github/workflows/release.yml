@@ -76,7 +76,7 @@ jobs:
       - name: Build macOS universal bundle
         if: matrix.platform == 'macos'
         run: |
-          npx tauri build --features custom-protocol --target universal-apple-darwin
+          npx tauri build --features custom-protocol --target universal-apple-darwin --bundles dmg
           mkdir -p release-assets
           cp src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg release-assets/
 
@@ -84,7 +84,7 @@ jobs:
         if: matrix.platform == 'windows'
         shell: pwsh
         run: |
-          npm run tauri:build
+          npx tauri build --features custom-protocol --bundles nsis,msi
           New-Item -ItemType Directory -Force -Path release-assets, release-portable | Out-Null
           Get-ChildItem "src-tauri/target/release/bundle/nsis/*.exe" -ErrorAction SilentlyContinue | Copy-Item -Destination release-assets/
           Get-ChildItem "src-tauri/target/release/bundle/msi/*.msi" -ErrorAction SilentlyContinue | Copy-Item -Destination release-assets/
@@ -99,7 +99,7 @@ jobs:
         env:
           APPIMAGE_EXTRACT_AND_RUN: '1'
         run: |
-          npm run tauri:build
+          npx tauri build --features custom-protocol --bundles deb,appimage
           mkdir -p release-assets
           cp src-tauri/target/release/bundle/deb/*.deb release-assets/
           cp src-tauri/target/release/bundle/appimage/*.AppImage release-assets/

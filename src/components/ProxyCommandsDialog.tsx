@@ -4,12 +4,13 @@ import { useI18n } from '../i18n'
 import type { ProxyCommands } from '../types/contracts'
 import { Dialog } from './Dialog'
 
-type CommandTab = 'bash' | 'fish' | 'tools'
+export type CommandTab = 'bash' | 'fish' | 'tools' | 'ide'
 
-export function ProxyCommandsDialog({ serverId, close }: { serverId: string; close: () => void }) {
+export function ProxyCommandsDialog({ serverId, initialTab = 'bash', close }:
+  { serverId: string; initialTab?: CommandTab; close: () => void }) {
   const { locale, t } = useI18n()
   const [commands, setCommands] = useState<ProxyCommands | null>(null)
-  const [tab, setTab] = useState<CommandTab>('bash')
+  const [tab, setTab] = useState<CommandTab>(initialTab)
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
@@ -28,12 +29,18 @@ export function ProxyCommandsDialog({ serverId, close }: { serverId: string; clo
     ? [[t.proxyCommands.enable, commands.enable], [t.proxyCommands.check, commands.check], [t.proxyCommands.clear, commands.clear]] as const
     : tab === 'fish'
       ? [[t.proxyCommands.enable, commands.fishEnable], [t.proxyCommands.check, commands.check], [t.proxyCommands.clear, commands.fishClear]] as const
-      : [
-          [t.proxyCommands.gitCommand, commands.gitCommand],
-          [t.proxyCommands.pipCommand, commands.pipCommand],
-          [t.proxyCommands.dockerHint, commands.dockerHint],
-          [t.proxyCommands.huggingfaceHint, commands.huggingfaceHint],
-        ] as const
+      : tab === 'tools'
+        ? [
+            [t.proxyCommands.gitCommand, commands.gitCommand],
+            [t.proxyCommands.pipCommand, commands.pipCommand],
+            [t.proxyCommands.dockerHint, commands.dockerHint],
+            [t.proxyCommands.huggingfaceHint, commands.huggingfaceHint],
+          ] as const
+        : [
+            [t.proxyCommands.sshEnvEnable, commands.sshEnvEnable],
+            [t.proxyCommands.sshdPermitEnvCommand, commands.sshdPermitEnvCommand],
+            [t.proxyCommands.sshEnvClear, commands.sshEnvClear],
+          ] as const
   return <Dialog title={t.proxyCommands.title} close={close}>
     <p className="muted">{t.proxyCommands.description}</p>
     {commands && <>
@@ -42,6 +49,7 @@ export function ProxyCommandsDialog({ serverId, close }: { serverId: string; clo
           ['bash', t.proxyCommands.tabBash],
           ['fish', t.proxyCommands.tabFish],
           ['tools', t.proxyCommands.tabTools],
+          ['ide', t.proxyCommands.tabIde],
         ] as const).map(([key, label]) => (
           <button
             key={key}
@@ -55,7 +63,7 @@ export function ProxyCommandsDialog({ serverId, close }: { serverId: string; clo
           </button>
         ))}
       </div>
-      <p className="field-hint mono">{t.proxyCommands.noProxyNote(commands.noProxy)}</p>
+      <p className="field-hint mono">{tab === 'ide' ? t.proxyCommands.ideHint : t.proxyCommands.noProxyNote(commands.noProxy)}</p>
     </>}
     {!commands && !error && <p>{t.proxyCommands.generating}</p>}
     {blocks.map(([label, command]) =>

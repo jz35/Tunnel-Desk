@@ -1,16 +1,50 @@
 use std::{net::IpAddr, time::Duration};
 
 use russh::{ChannelMsg, client};
+use serde::Serialize;
 use tokio::time::{Instant, timeout, timeout_at};
 use tokio_util::sync::CancellationToken;
 
 use super::{ProxyProtocol, handler::PinnedHandler};
-use crate::diagnostics::{DiagnosticTarget, ProbeOutcome};
+use crate::{
+    diagnostics::{DiagnosticTarget, ProbeOutcome},
+    proxy_commands::{REMOTE_ENV_BEGIN, REMOTE_ENV_END},
+};
 
 const OUTPUT_LIMIT: usize = 16 * 1024;
-const LISTENER_TABLE_LIMIT: usize = 256 * 1024;
+const LISTENER_TABLE_LIMIT: usize = 1024 * 1024;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
 const TCP6_TABLE_MARKER: &str = "TUNNELDESK_TCP6";
+const TCP6_ABSENT_MARKER: &str = "TUNNELDESK_TCP6_ABSENT";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SshdDirectiveState {
+    Enabled,
+    Disabled,
+    Unknown,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteEnvInspection {
+    pub env_file_exists: bool,
+    pub env_file_managed: bool,
+    pub permit_user_environment: SshdDirectiveState,
+    pub use_pam: SshdDirectiveState,
+    pub active_proxy_env: Option<String>,
+    pub active_no_proxy: Option<String>,
+    pub effective_for_port: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteEnvSyncStatus {
+    pub synced: bool,
+    pub permit_user_environment: SshdDirectiveState,
+    pub use_pam: SshdDirectiveState,
+    pub effective_in_session: bool,
+}
 
 pub(super) enum RemoteProbe<'a> {
     Listener(ListenerCheck, u16),
@@ -18,6 +52,19 @@ pub(super) enum RemoteProbe<'a> {
         protocol: ProxyProtocol,
         port: u16,
         target: &'a DiagnosticTarget,
+    },
+    HttpsPython {
+        protocol: ProxyProtocol,
+        port: u16,
+        target: &'a DiagnosticTarget,
+    },
+    SyncRemoteEnv {
+        lines: &'a [String],
+    },
+    ClearRemoteEnv,
+    InspectRemoteEnv,
+    InstallAuthorizedKey {
+        public_key: &'a str,
     },
     Fixture(u16),
 }
@@ -33,6 +80,7 @@ enum ListenerFormat {
     SsFiltered,
     SsTable,
     Netstat,
+    ProcNet,
 }
 
 #[derive(Clone, Copy)]
@@ -84,6 +132,7 @@ impl ListenerCheck {
                 ],
                 &[ListenerFormat::Netstat],
             ),
+            (&["/proc/net/tcp"], &[ListenerFormat::ProcNet]),
         ];
         let mut failure = ListenerCheckError::ToolUnavailable;
         for &(programs, formats) in candidates {
@@ -142,11 +191,14 @@ impl ListenerCheck {
 
 impl ListenerFormat {
     fn parse(self, output: &str, port: u16) -> Option<ListenerBindings> {
-        let table = if matches!(self, Self::Netstat) {
+        let table = if matches!(self, Self::Netstat | Self::ProcNet) {
             // netstat can exit successfully even when /proc/net/tcp6 could not be opened.
             let (table, tcp6) = output.split_once(&format!("\n{TCP6_TABLE_MARKER}\n"))?;
             if tcp6_has_listener(tcp6, port)? {
                 return Some(ListenerBindings::OtherAddress);
+            }
+            if matches!(self, Self::ProcNet) {
+                return parse_proc_tcp4(table, port);
             }
             table
         } else {
@@ -182,6 +234,7 @@ impl ListenerFormat {
                     return None;
                 }
             }
+            Self::ProcNet => unreachable!("ProcNet returns before tabular parsing"),
         }
         let mut bindings = ListenerBindings::Absent;
         let mut malformed = false;
@@ -215,7 +268,7 @@ impl ListenerFormat {
                 }
             }
             Self::Netstat if matches!(first, "tcp" | "tcp6") => {}
-            Self::Netstat => return None,
+            Self::Netstat | Self::ProcNet => return None,
         }
         fields.next()?.parse::<u32>().ok()?;
         fields.next()?.parse::<u32>().ok()?;
@@ -238,7 +291,47 @@ impl ListenerFormat {
     }
 }
 
+fn parse_proc_tcp4(output: &str, port: u16) -> Option<ListenerBindings> {
+    if !output.ends_with('\n') {
+        return None;
+    }
+    let mut lines = output.lines().filter(|line| !line.trim().is_empty());
+    let mut header = lines.next()?.split_ascii_whitespace();
+    if header.next()? != "sl"
+        || header.next()? != "local_address"
+        || !matches!(header.next()?, "remote_address" | "rem_address")
+        || header.next()? != "st"
+    {
+        return None;
+    }
+    let mut bindings = ListenerBindings::Absent;
+    for line in lines {
+        let mut fields = line.split_ascii_whitespace();
+        fields.next()?.strip_suffix(':')?.parse::<u32>().ok()?;
+        let (address, local_port) = fields.next()?.split_once(':')?;
+        if address.len() != 8
+            || !address.bytes().all(|byte| byte.is_ascii_hexdigit())
+            || local_port.len() != 4
+        {
+            return None;
+        }
+        let local_port = u16::from_str_radix(local_port, 16).ok()?;
+        fields.next()?;
+        let state = u8::from_str_radix(fields.next()?, 16).ok()?;
+        if state == 0x0a && local_port == port {
+            if !address.eq_ignore_ascii_case("0100007F") {
+                return Some(ListenerBindings::OtherAddress);
+            }
+            bindings = ListenerBindings::Ipv4Loopback;
+        }
+    }
+    Some(bindings)
+}
+
 fn tcp6_has_listener(output: &str, port: u16) -> Option<bool> {
+    if output == format!("{TCP6_ABSENT_MARKER}\n") {
+        return Some(false);
+    }
     if !output.ends_with('\n') {
         return None;
     }
@@ -278,6 +371,101 @@ pub(crate) fn shell_quote(value: &str) -> Option<String> {
     Some(format!("'{}'", value.replace('\'', "'\\''")))
 }
 
+const PYTHON_HTTPS_PROBE: &str = r#"import http.client
+import socket
+import ssl
+import sys
+import urllib.parse
+
+proto, port_s, url = sys.argv[1], sys.argv[2], sys.argv[3]
+port = int(port_s)
+u = urllib.parse.urlsplit(url)
+host = u.hostname
+if not host:
+    sys.exit(7)
+dport = u.port or (443 if u.scheme == "https" else 80)
+path = (u.path or "/") + (("?" + u.query) if u.query else "")
+host_fmt = f"[{host}]" if ":" in host else host
+host_hdr = host_fmt if u.port is None else f"{host_fmt}:{dport}"
+
+def recv_exact(sock, n):
+    buf = b""
+    while len(buf) < n:
+        chunk = sock.recv(n - len(buf))
+        if not chunk:
+            sys.exit(7)
+        buf += chunk
+    return buf
+
+try:
+    s = socket.create_connection(("127.0.0.1", port), timeout=10)
+    s.settimeout(10)
+    if proto == "socks5h":
+        s.sendall(b"\x05\x01\x00")
+        r = recv_exact(s, 2)
+        if r[0] != 5 or r[1] != 0:
+            sys.exit(7)
+        hb = host.encode("idna")
+        if len(hb) > 255:
+            sys.exit(7)
+        s.sendall(b"\x05\x01\x00\x03" + bytes([len(hb)]) + hb + dport.to_bytes(2, "big"))
+        h = recv_exact(s, 4)
+        if h[0] != 5 or h[1] != 0:
+            sys.exit(7)
+        atyp = h[3]
+        if atyp == 1:
+            recv_exact(s, 6)
+        elif atyp == 3:
+            recv_exact(s, recv_exact(s, 1)[0] + 2)
+        elif atyp == 4:
+            recv_exact(s, 18)
+        else:
+            sys.exit(7)
+        if u.scheme == "https":
+            s = ssl.create_default_context().wrap_socket(s, server_hostname=host)
+        req_path = path
+    else:
+        if u.scheme == "https":
+            s.sendall(f"CONNECT {host_fmt}:{dport} HTTP/1.1\r\nHost: {host_fmt}:{dport}\r\n\r\n".encode("ascii"))
+            buf = b""
+            while b"\r\n\r\n" not in buf and len(buf) < 8192:
+                chunk = s.recv(4096)
+                if not chunk:
+                    sys.exit(7)
+                buf += chunk
+            if b"\r\n\r\n" not in buf:
+                sys.exit(7)
+            parts = buf.split(b"\r\n", 1)[0].split(b" ", 2)
+            if len(parts) < 2 or not parts[1].startswith(b"2"):
+                sys.exit(7)
+            s = ssl.create_default_context().wrap_socket(s, server_hostname=host)
+            req_path = path
+        else:
+            req_path = url
+    s.sendall(
+        f"GET {req_path} HTTP/1.1\r\nHost: {host_hdr}\r\nUser-Agent: TunnelDesk\r\nConnection: close\r\n\r\n".encode("ascii")
+    )
+    resp = http.client.HTTPResponse(s)
+    resp.begin()
+    sys.stdout.write(f"{resp.status:03d}")
+except (socket.timeout, TimeoutError):
+    sys.exit(28)
+except ssl.SSLError:
+    sys.exit(60)
+except Exception:
+    sys.exit(7)
+"#;
+
+fn hex_encode(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    out
+}
+
 pub(crate) fn curl_command(
     protocol: ProxyProtocol,
     port: u16,
@@ -303,7 +491,16 @@ fn command(probe: RemoteProbe<'_>) -> String {
                 ListenerFormat::Netstat => format!(
                     "LC_ALL=C PROC_ROOT=/proc {program} -nltW -A inet && \
                      printf '\\n%s\\n' '{TCP6_TABLE_MARKER}' && \
-                     {{ PATH=/usr/bin:/bin cat /proc/net/tcp6 || exit 125; }}"
+                     {{ if [ -e /proc/net/tcp6 ]; then PATH=\"/usr/bin:/bin${{PATH:+:$PATH}}\" cat /proc/net/tcp6 || exit 125; \
+                     else printf '%s\\n' '{TCP6_ABSENT_MARKER}'; fi; }}"
+                ),
+                ListenerFormat::ProcNet => format!(
+                    "/bin/sh -c 'if [ ! -r /proc/net/tcp ]; then exit 127; fi; \
+                     PATH=\"/usr/bin:/bin${{PATH:+:$PATH}}\"; \
+                     cat /proc/net/tcp && \
+                     printf \"\\n%s\\n\" {TCP6_TABLE_MARKER} && \
+                     if [ -e /proc/net/tcp6 ]; then cat /proc/net/tcp6 || exit 125; \
+                     else printf \"%s\\n\" {TCP6_ABSENT_MARKER}; fi'"
                 ),
             }
         }
@@ -317,10 +514,177 @@ fn command(probe: RemoteProbe<'_>) -> String {
                 curl_command(protocol, port, target)
             )
         }
+        RemoteProbe::HttpsPython {
+            protocol,
+            port,
+            target,
+        } => {
+            let scheme = match protocol {
+                ProxyProtocol::Http => "http",
+                ProxyProtocol::Socks5 => "socks5h",
+            };
+            let url = shell_quote(target.as_str()).expect("diagnostic URL already validated");
+            let script_hex = hex_encode(PYTHON_HTTPS_PROBE.as_bytes());
+            format!(
+                "/bin/sh -c 'P=\"\"; \
+                 for c in python3 /usr/bin/python3 /usr/local/bin/python3 /opt/homebrew/bin/python3 /opt/conda/bin/python3 \
+                 \"$HOME/miniconda3/bin/python3\" \"$HOME/anaconda3/bin/python3\" \
+                 \"$HOME/miniforge3/bin/python3\" \"$HOME/mambaforge/bin/python3\"; \
+                 do if command -v \"$c\" >/dev/null 2>&1; then P=\"$c\"; break; fi; done; \
+                 [ -n \"$P\" ] || exit 127; \
+                 exec \"$P\" -c \"import sys; exec(bytes.fromhex(sys.argv[4]).decode())\" \"$1\" \"$2\" \"$3\" \"$4\"' \
+                 _ {scheme} {port} {url} {script_hex}"
+            )
+        }
+        RemoteProbe::SyncRemoteEnv { lines } => {
+            let quoted = lines
+                .iter()
+                .filter_map(|line| shell_quote(line))
+                .collect::<Vec<_>>()
+                .join(" ");
+            format!(
+                "/bin/sh -c 'PATH=\"/usr/bin:/bin${{PATH:+:$PATH}}\"; umask 077; d=\"$HOME/.ssh\"; f=\"$d/environment\"; t=\"$d/.environment.td.$$\"; mkdir -p \"$d\" && chmod 700 \"$d\" || exit 1; : > \"$t\" || exit 1; if [ -f \"$f\" ]; then skip=0; while IFS= read -r line || [ -n \"$line\" ]; do case \"$line\" in \"{REMOTE_ENV_BEGIN}\") skip=1 ;; \"{REMOTE_ENV_END}\") skip=0 ;; *) [ \"$skip\" -eq 0 ] && printf \"%s\\n\" \"$line\" >> \"$t\" ;; esac; done < \"$f\"; fi; for line in \"$@\"; do printf \"%s\\n\" \"$line\" >> \"$t\"; done; chmod 600 \"$t\" && mv -f \"$t\" \"$f\" || {{ rm -f \"$t\"; exit 1; }}' _ {quoted}"
+            )
+        }
+        RemoteProbe::ClearRemoteEnv => format!(
+            "/bin/sh -c 'PATH=\"/usr/bin:/bin${{PATH:+:$PATH}}\"; f=\"$HOME/.ssh/environment\"; [ -f \"$f\" ] || exit 0; t=\"$HOME/.ssh/.environment.td.$$\"; : > \"$t\" || exit 1; skip=0; while IFS= read -r line || [ -n \"$line\" ]; do case \"$line\" in \"{REMOTE_ENV_BEGIN}\") skip=1 ;; \"{REMOTE_ENV_END}\") skip=0 ;; *) [ \"$skip\" -eq 0 ] && printf \"%s\\n\" \"$line\" >> \"$t\" ;; esac; done < \"$f\"; if [ -s \"$t\" ]; then chmod 600 \"$t\" && mv -f \"$t\" \"$f\" || {{ rm -f \"$t\"; exit 1; }}; else rm -f \"$t\" \"$f\"; fi'"
+        ),
+        RemoteProbe::InspectRemoteEnv => format!(
+            "/bin/sh -c 'PATH=\"/usr/sbin:/sbin:/usr/bin:/bin${{PATH:+:$PATH}}\"; printf \"TD_ENV_START\\n\"; printf \"HTTP_PROXY=%s\\nHTTPS_PROXY=%s\\nALL_PROXY=%s\\nNO_PROXY=%s\\n\" \"${{http_proxy:-${{HTTP_PROXY:-}}}}\" \"${{https_proxy:-${{HTTPS_PROXY:-}}}}\" \"${{all_proxy:-${{ALL_PROXY:-}}}}\" \"${{no_proxy:-${{NO_PROXY:-}}}}\"; f=\"$HOME/.ssh/environment\"; if [ -f \"$f\" ]; then printf \"ENV_FILE_EXISTS=1\\n\"; mg=0; while IFS= read -r l || [ -n \"$l\" ]; do [ \"$l\" = \"{REMOTE_ENV_BEGIN}\" ] && mg=1; done < \"$f\"; printf \"ENV_FILE_MANAGED=%s\\n\" \"$mg\"; else printf \"ENV_FILE_EXISTS=0\\nENV_FILE_MANAGED=0\\n\"; fi; printf \"TD_SSHD_T\\n\"; (sshd -T 2>/dev/null || /usr/sbin/sshd -T 2>/dev/null || true); printf \"TD_SSHD_CFG\\n\"; for cfg in /etc/ssh/sshd_config.d/*.conf /etc/ssh/sshd_config; do [ -r \"$cfg\" ] && printf \"TD_CFG_FILE\\n\" && cat \"$cfg\"; done; printf \"TD_ENV_END\\n\"'"
+        ),
+        RemoteProbe::InstallAuthorizedKey { public_key } => {
+            let quoted = shell_quote(public_key.trim()).unwrap_or_else(|| "''".to_owned());
+            String::from(
+                "/bin/sh -c 'PATH=\"/usr/bin:/bin${PATH:+:$PATH}\"; umask 077; k=\"$1\"; [ -n \"$k\" ] || exit 1; d=\"$HOME/.ssh\"; f=\"$d/authorized_keys\"; mkdir -p \"$d\" && chmod 700 \"$d\" || exit 1; [ -f \"$f\" ] || : > \"$f\" || exit 1; chmod 600 \"$f\" || exit 1; found=0; while IFS= read -r l || [ -n \"$l\" ]; do [ \"$l\" = \"$k\" ] && found=1; done < \"$f\"; if [ \"$found\" -eq 1 ]; then printf \"EXISTS\\n\"; else if [ -s \"$f\" ] && [ -n \"$(tail -c 1 \"$f\" 2>/dev/null)\" ]; then printf \"\\n\" >> \"$f\"; fi; printf \"%s\\n\" \"$k\" >> \"$f\" && chmod 600 \"$f\" && printf \"ADDED\\n\"; fi' _ ",
+            ) + &quoted
+        }
         RemoteProbe::Fixture(port) => format!(
             "curl -q --silent --show-error --fail --max-time 10 --noproxy '*' http://127.0.0.1:{port}/"
         ),
     }
+}
+
+pub(crate) fn parse_remote_env_inspection(
+    output: &str,
+    expected_port: u16,
+) -> Option<RemoteEnvInspection> {
+    let (_, body) = output.split_once("TD_ENV_START\n")?;
+    let (body, _) = body.split_once("TD_ENV_END\n")?;
+    let (header, rest) = body.split_once("TD_SSHD_T\n")?;
+    let (sshd_t, sshd_cfg) = rest.split_once("TD_SSHD_CFG\n")?;
+
+    let mut http_proxy = None;
+    let mut https_proxy = None;
+    let mut all_proxy = None;
+    let mut active_no_proxy = None;
+    let mut env_file_exists = false;
+    let mut env_file_managed = false;
+
+    for line in header.lines() {
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let trimmed = value.trim();
+        let non_empty = (!trimmed.is_empty()).then(|| trimmed.to_owned());
+        match key {
+            "HTTP_PROXY" => http_proxy = non_empty,
+            "HTTPS_PROXY" => https_proxy = non_empty,
+            "ALL_PROXY" => all_proxy = non_empty,
+            "NO_PROXY" => active_no_proxy = non_empty,
+            "ENV_FILE_EXISTS" => env_file_exists = trimmed == "1",
+            "ENV_FILE_MANAGED" => env_file_managed = trimmed == "1",
+            _ => {}
+        }
+    }
+
+    let mut permit_user_environment = SshdDirectiveState::Unknown;
+    let mut use_pam = SshdDirectiveState::Unknown;
+    for line in sshd_t.lines() {
+        let mut parts = line.split_ascii_whitespace();
+        let Some(key) = parts.next() else {
+            continue;
+        };
+        let Some(value) = parts.next() else {
+            continue;
+        };
+        if key.eq_ignore_ascii_case("permituserenvironment") {
+            permit_user_environment = parse_sshd_bool(value);
+        } else if key.eq_ignore_ascii_case("usepam") {
+            use_pam = parse_sshd_bool(value);
+        }
+    }
+
+    if permit_user_environment == SshdDirectiveState::Unknown || use_pam == SshdDirectiveState::Unknown {
+        let mut in_match = false;
+        for line in sshd_cfg.lines() {
+            let trimmed = line.trim();
+            if trimmed == "TD_CFG_FILE" {
+                in_match = false;
+                continue;
+            }
+            if trimmed.is_empty() || trimmed.starts_with('#') {
+                continue;
+            }
+            let code = trimmed.split('#').next().unwrap_or_default().trim();
+            let mut parts = code.split_ascii_whitespace();
+            let Some(key) = parts.next() else {
+                continue;
+            };
+            if key.eq_ignore_ascii_case("match") {
+                in_match = true;
+                continue;
+            }
+            if in_match {
+                continue;
+            }
+            let Some(value) = parts.next() else {
+                continue;
+            };
+            if permit_user_environment == SshdDirectiveState::Unknown
+                && key.eq_ignore_ascii_case("permituserenvironment")
+            {
+                permit_user_environment = parse_sshd_bool(value);
+            } else if use_pam == SshdDirectiveState::Unknown && key.eq_ignore_ascii_case("usepam") {
+                use_pam = parse_sshd_bool(value);
+            }
+        }
+    }
+
+    let effective_for_port = [&https_proxy, &http_proxy, &all_proxy]
+        .into_iter()
+        .flatten()
+        .any(|value| proxy_url_matches_port(value, expected_port));
+    let active_proxy_env = https_proxy.or(http_proxy).or(all_proxy);
+
+    Some(RemoteEnvInspection {
+        env_file_exists,
+        env_file_managed,
+        permit_user_environment,
+        use_pam,
+        active_proxy_env,
+        active_no_proxy,
+        effective_for_port,
+    })
+}
+
+fn parse_sshd_bool(value: &str) -> SshdDirectiveState {
+    if value.eq_ignore_ascii_case("yes") {
+        SshdDirectiveState::Enabled
+    } else if value.eq_ignore_ascii_case("no") {
+        SshdDirectiveState::Disabled
+    } else {
+        SshdDirectiveState::Unknown
+    }
+}
+
+fn proxy_url_matches_port(proxy: &str, expected_port: u16) -> bool {
+    let Ok(parsed) = url::Url::parse(proxy) else {
+        return false;
+    };
+    matches!(
+        parsed.host_str(),
+        Some("127.0.0.1" | "localhost" | "[::1]" | "::1")
+    ) && parsed.port() == Some(expected_port)
 }
 
 pub(super) async fn run_probe(
@@ -341,6 +705,7 @@ async fn run_probe_until(
         RemoteProbe::Listener(check, _) if !matches!(check.format, ListenerFormat::SsFiltered) => {
             LISTENER_TABLE_LIMIT
         }
+        RemoteProbe::InspectRemoteEnv => LISTENER_TABLE_LIMIT,
         _ => OUTPUT_LIMIT,
     };
     let channel = tokio::select! {
@@ -465,5 +830,122 @@ mod tests {
             format.parse(&format!("{header}{local}{tcp6}truncated"), port),
             None
         );
+        let tcp6_absent = format!("\n{TCP6_TABLE_MARKER}\n{TCP6_ABSENT_MARKER}\n");
+        assert_eq!(
+            format.parse(&format!("{header}{local}{tcp6_absent}"), port),
+            Some(ListenerBindings::Ipv4Loopback)
+        );
+    }
+
+    #[test]
+    fn proc_net_parses_ipv4_and_ipv6_tables_and_handles_missing_tcp6() {
+        let port = 17892;
+        let format = ListenerFormat::ProcNet;
+        let tcp4_header = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n";
+        let loopback = format!(
+            "   0: 0100007F:{port:04X} 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 12345\n"
+        );
+        let wildcard = format!(
+            "   1: 00000000:{port:04X} 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 12346\n"
+        );
+        let established = format!(
+            "   2: 00000000:{port:04X} 0100007F:C350 01 00000000:00000000 00:00000000 00000000 1000 0 12347\n"
+        );
+        let other_port = "   3: 00000000:0016 00000000:0000 0A 00000000:00000000 00:00000000 00000000 0 0 12348\n";
+        let tcp6_empty = format!("\n{TCP6_TABLE_MARKER}\nsl local_address remote_address st\n");
+        let tcp6_absent = format!("\n{TCP6_TABLE_MARKER}\n{TCP6_ABSENT_MARKER}\n");
+        let ipv6_addr = "00000000000000000000000000000000";
+        let tcp6_listen = format!("0: {ipv6_addr}:{port:04X} {ipv6_addr}:0000 0A\n");
+
+        assert_eq!(format.parse("", port), None);
+        assert_eq!(
+            format.parse(&format!("{tcp4_header}{other_port}{tcp6_empty}"), port),
+            Some(ListenerBindings::Absent)
+        );
+        assert_eq!(
+            format.parse(
+                &format!("{tcp4_header}{loopback}{established}{other_port}{tcp6_empty}"),
+                port
+            ),
+            Some(ListenerBindings::Ipv4Loopback)
+        );
+        assert_eq!(
+            format.parse(&format!("{tcp4_header}{loopback}{tcp6_absent}"), port),
+            Some(ListenerBindings::Ipv4Loopback)
+        );
+        assert_eq!(
+            format.parse(
+                &format!("{tcp4_header}{loopback}{wildcard}{tcp6_empty}"),
+                port
+            ),
+            Some(ListenerBindings::OtherAddress)
+        );
+        assert_eq!(
+            format.parse(
+                &format!("{tcp4_header}{loopback}{tcp6_empty}{tcp6_listen}"),
+                port
+            ),
+            Some(ListenerBindings::OtherAddress)
+        );
+        assert_eq!(
+            format.parse(&format!("{tcp4_header}truncated{tcp6_empty}"), port),
+            None
+        );
+    }
+
+    #[test]
+    fn remote_env_inspection_parses_sshd_t_and_cfg_fallback() {
+        let sshd_t_output = "\
+TD_ENV_START
+HTTP_PROXY=http://127.0.0.1:17892
+HTTPS_PROXY=http://127.0.0.1:17892
+ALL_PROXY=
+NO_PROXY=localhost,127.0.0.1,::1
+ENV_FILE_EXISTS=1
+ENV_FILE_MANAGED=1
+TD_SSHD_T
+permituserenvironment yes
+usepam no
+TD_SSHD_CFG
+TD_ENV_END
+";
+        let parsed = parse_remote_env_inspection(sshd_t_output, 17892).unwrap();
+        assert!(parsed.env_file_exists);
+        assert!(parsed.env_file_managed);
+        assert_eq!(parsed.permit_user_environment, SshdDirectiveState::Enabled);
+        assert_eq!(parsed.use_pam, SshdDirectiveState::Disabled);
+        assert_eq!(
+            parsed.active_proxy_env.as_deref(),
+            Some("http://127.0.0.1:17892")
+        );
+        assert!(parsed.effective_for_port);
+        assert!(!parse_remote_env_inspection(sshd_t_output, 1789).unwrap().effective_for_port);
+
+        let cfg_fallback = "\
+TD_ENV_START
+HTTP_PROXY=
+HTTPS_PROXY=
+ALL_PROXY=
+NO_PROXY=
+ENV_FILE_EXISTS=0
+ENV_FILE_MANAGED=0
+TD_SSHD_T
+TD_SSHD_CFG
+TD_CFG_FILE
+#PermitUserEnvironment yes
+UsePAM no
+Match User root
+PermitUserEnvironment yes
+TD_CFG_FILE
+PermitUserEnvironment no
+TD_ENV_END
+";
+        let parsed = parse_remote_env_inspection(cfg_fallback, 17892).unwrap();
+        assert!(!parsed.env_file_exists);
+        assert!(!parsed.env_file_managed);
+        assert_eq!(parsed.permit_user_environment, SshdDirectiveState::Disabled);
+        assert_eq!(parsed.use_pam, SshdDirectiveState::Disabled);
+        assert!(!parsed.effective_for_port);
+        assert!(parse_remote_env_inspection("truncated", 17892).is_none());
     }
 }

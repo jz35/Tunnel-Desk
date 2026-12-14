@@ -33,9 +33,10 @@ function buildSparklinePoints(values: number[], width: number, height: number, m
   }).join(' ')
 }
 
-export function ConnectionPanel({ server, snapshot, traffic, busy, connect, disconnect, edit, remove, forget, local, diagnose, commands }:
+export function ConnectionPanel({ server, snapshot, traffic, busy, connect, disconnect, edit, remove, forget, local, diagnose, commands, openIdeCommands, setupKey }:
   { server: Server; snapshot?: ConnectionSnapshot; traffic?: TrafficSeries; busy: boolean; connect: () => void; disconnect: () => void;
-    edit: () => void; remove: () => void; forget: () => void; local: () => void; diagnose: () => void; commands: () => void }) {
+    edit: () => void; remove: () => void; forget: () => void; local: () => void; diagnose: () => void; commands: () => void;
+    openIdeCommands?: () => void; setupKey: () => void }) {
   const { locale, t } = useI18n()
   const state = snapshot?.state ?? 'disconnected'
   const active = isActive(snapshot)
@@ -132,6 +133,17 @@ export function ConnectionPanel({ server, snapshot, traffic, busy, connect, disc
         {connected && <><strong>{health}</strong>{snapshot?.checkedAt && ' · ' + timeLabel(snapshot.checkedAt, locale)}{snapshot?.checkedTarget && ' · ' + snapshot.checkedTarget}</>}
         {typeof remaining === 'number' && state === 'waitingRetry' && t.connection.retryInSeconds(remaining)}
         {snapshot?.checkOutcome && snapshot.checkOutcome !== 'success' && connected && <p>{getOutcomeLabel(snapshot.checkOutcome, locale)}</p>}
+        {connected && snapshot?.remoteEnvStatus && <p>
+          {snapshot.remoteEnvStatus.synced ? t.connection.remoteEnvSynced : t.connection.remoteEnvSyncFailed}
+          {snapshot.remoteEnvStatus.permitUserEnvironment === 'disabled' && <>
+            {' '}{t.connection.remoteEnvPermitWarning}{' '}
+            <button type="button" className="text-button inline-action" onClick={openIdeCommands ?? commands}>{t.connection.remoteEnvViewFix}</button>
+          </>}
+        </p>}
+        {connected && snapshot?.keySetupStatus && <p className="mono">
+          {t.connection.keySetupReady(snapshot.keySetupStatus.sshConfigAlias)}
+          {snapshot.keySetupStatus.remoteForwardConflict && ` · ${t.connection.keySetupConflictWarning}`}
+        </p>}
         {snapshot?.lastError && <p>{failureText(snapshot.lastError, locale)}</p>}
         {cleanup && <p>{cleanup}</p>}
       </div>
@@ -146,12 +158,21 @@ export function ConnectionPanel({ server, snapshot, traffic, busy, connect, disc
           <div><dt>{t.connection.authMethod}</dt><dd>{server.authMethod === 'privateKey' ? t.connection.authPrivateKey : server.authMethod === 'agent' ? t.connection.authAgent : t.connection.authPassword}</dd></div>
           {server.jumpHost && <div><dt>{t.connection.jumpHost}</dt><dd className="mono">{server.jumpHost.username}@{endpoint(server.jumpHost.host, server.jumpHost.sshPort)}</dd></div>}
           <div><dt>{t.connection.autoReconnect}</dt><dd>{server.autoReconnect ? t.common.on : t.common.off}</dd></div>
+          <div><dt>{t.connection.syncRemoteEnv}</dt><dd>{server.syncRemoteEnv ? t.common.on : t.common.off}</dd></div>
           {connected && <div><dt>{t.connection.duration}</dt><dd className="mono">{t.connection.durationSeconds(elapsed || 0)}</dd></div>}
           <div><dt>{t.connection.savedCredential}</dt><dd>{server.hasSavedCredential ? t.common.yes : t.common.no}</dd></div>
         </dl>
-        {server.hasSavedCredential && (
-          <button className="text-button session-forget" onClick={forget} disabled={active || busy}>{t.connection.forgetCredential}</button>
-        )}
+        <div className="session-actions">
+          {connected && (
+            <button className="secondary session-setup-key" onClick={setupKey} disabled={busy}>
+              <KeyIcon size={14} />
+              {t.connection.setupSshKey}
+            </button>
+          )}
+          {server.hasSavedCredential && (
+            <button className="text-button session-forget" onClick={forget} disabled={active || busy}>{t.connection.forgetCredential}</button>
+          )}
+        </div>
       </section>
 
       <section className="panel">

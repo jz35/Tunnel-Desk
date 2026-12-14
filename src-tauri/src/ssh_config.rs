@@ -9,7 +9,7 @@ use serde::Serialize;
 
 use crate::{
     error::{AppError, AppResult, ErrorCode},
-    models::{ServerView, normalize_host},
+    models::{JumpHostConfig, ServerView, normalize_host},
 };
 
 const MAX_CONFIG_SIZE: u64 = 1024 * 1024;
@@ -338,10 +338,8 @@ fn collect_blocks(
                     current.identity_file = Some(expand_tilde(&args[0], home_dir));
                 }
             }
-            "proxyjump" if current.proxy_jump.is_none() => {
-                if !args[0].eq_ignore_ascii_case("none") {
-                    current.proxy_jump = Some(args[0].clone());
-                }
+            "proxyjump" if current.proxy_jump.is_none() && !args[0].eq_ignore_ascii_case("none") => {
+                current.proxy_jump = Some(args[0].clone());
             }
             _ => {}
         }
@@ -380,7 +378,7 @@ fn tokenize_directive(line: &str) -> Vec<String> {
                         seen_key = true;
                     }
                 }
-                '=' if seen_key == false && !current.is_empty() => {
+                '=' if !seen_key && !current.is_empty() => {
                     tokens.push(std::mem::take(&mut current));
                     seen_key = true;
                 }
@@ -442,6 +440,359 @@ fn resolve_include_paths(pattern: &str, base_dir: &Path, home_dir: Option<&Path>
         .collect::<Vec<_>>();
     matched.sort();
     matched
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SshConfigUpsert {
+    pub preferred_alias: String,
+    pub host: String,
+    pub ssh_port: u16,
+    pub username: String,
+    pub key_path: PathBuf,
+    pub jump_host: Option<JumpHostConfig>,
+    pub remote_port: u16,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SshConfigUpsertResult {
+    pub alias: String,
+    pub updated: bool,
+    pub remote_forward_conflict: bool,
+}
+
+pub fn upsert_ssh_config_entry(
+    config_path: &Path,
+    input: &SshConfigUpsert,
+) -> AppResult<SshConfigUpsertResult> {
+    if let Some(parent) = config_path.parent() {
+        fs::create_dir_all(parent).map_err(|_| {
+            AppError::new(
+                ErrorCode::Storage,
+                "Could not create local .ssh directory",
+            )
+        })?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(parent, fs::Permissions::from_mode(0o700));
+        }
+    }
+
+    let existing = if config_path.exists() {
+        let meta = fs::metadata(config_path).map_err(|_| {
+            AppError::new(ErrorCode::Storage, "Could not read local SSH config")
+        })?;
+        if meta.len() > MAX_CONFIG_SIZE {
+            return Err(AppError::new(
+                ErrorCode::Storage,
+                "Local SSH config file is too large to update safely",
+            ));
+        }
+        fs::read_to_string(config_path).map_err(|_| {
+            AppError::new(ErrorCode::Storage, "Could not read local SSH config")
+        })?
+    } else {
+        String::new()
+    };
+
+    let line_ending = if existing.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut lines: Vec<String> = if existing.is_empty() {
+        Vec::new()
+    } else {
+        existing.lines().map(str::to_owned).collect()
+    };
+
+    let home = directories::BaseDirs::new().map(|d| d.home_dir().to_path_buf());
+    let formatted_key = format_identity_path(&input.key_path);
+    let desired_key_expanded = expand_tilde(&unquote_ssh_token(&formatted_key), home.as_deref());
+
+    struct ParsedHostSection {
+        alias: String,
+        start: usize,
+        end: usize,
+        hostname: Option<String>,
+        port: Option<u16>,
+        user: Option<String>,
+        identity_line: Option<(usize, String)>,
+        has_identities_only: bool,
+        remote_forward_conflict: bool,
+    }
+
+    let mut sections: Vec<ParsedHostSection> = Vec::new();
+    let mut used_aliases: HashSet<String> = HashSet::new();
+    let mut current: Option<ParsedHostSection> = None;
+    let mut in_match = false;
+
+    for (idx, raw) in lines.iter().enumerate() {
+        let tokens = tokenize_directive(raw);
+        if tokens.is_empty() {
+            continue;
+        }
+        let key = tokens[0].to_ascii_lowercase();
+        let args = &tokens[1..];
+        match key.as_str() {
+            "host" => {
+                if let Some(mut finished) = current.take() {
+                    finished.end = idx;
+                    sections.push(finished);
+                }
+                in_match = false;
+                if args.len() == 1 && is_concrete_alias(&args[0]) {
+                    let alias = args[0].clone();
+                    used_aliases.insert(alias.to_ascii_lowercase());
+                    current = Some(ParsedHostSection {
+                        alias,
+                        start: idx,
+                        end: lines.len(),
+                        hostname: None,
+                        port: None,
+                        user: None,
+                        identity_line: None,
+                        has_identities_only: false,
+                        remote_forward_conflict: false,
+                    });
+                }
+            }
+            "match" => {
+                if let Some(mut finished) = current.take() {
+                    finished.end = idx;
+                    sections.push(finished);
+                }
+                in_match = true;
+            }
+            _ if !in_match => {
+                if let Some(section) = current.as_mut()
+                    && !args.is_empty()
+                {
+                    match key.as_str() {
+                        "hostname" if section.hostname.is_none() => {
+                            section.hostname = Some(args[0].clone());
+                        }
+                        "port" if section.port.is_none() => {
+                            if let Ok(port) = args[0].parse::<u16>() {
+                                section.port = Some(port);
+                            }
+                        }
+                        "user" if section.user.is_none() => {
+                            section.user = Some(args[0].clone());
+                        }
+                        "identityfile" if section.identity_line.is_none() => {
+                            section.identity_line = Some((idx, args[0].clone()));
+                        }
+                        "identitiesonly" => {
+                            section.has_identities_only = true;
+                        }
+                        "remoteforward"
+                            if remote_forward_matches_port(&args[0], input.remote_port) =>
+                        {
+                            section.remote_forward_conflict = true;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    if let Some(mut finished) = current.take() {
+        finished.end = lines.len();
+        sections.push(finished);
+    }
+
+    if let Some(matched) = sections.into_iter().find(|section| {
+        let host = section.hostname.as_deref().unwrap_or(&section.alias);
+        host.eq_ignore_ascii_case(&input.host)
+            && section.port.unwrap_or(22) == input.ssh_port
+            && section.user.as_deref() == Some(input.username.as_str())
+    }) {
+        let mut changed = false;
+        let mut insert_at = matched.end;
+        while insert_at > matched.start + 1 && lines[insert_at - 1].trim().is_empty() {
+            insert_at -= 1;
+        }
+        let mut extra_lines = Vec::new();
+        match &matched.identity_line {
+            Some((line_idx, existing_val)) => {
+                let existing_expanded = expand_tilde(existing_val, home.as_deref());
+                if !paths_equal(&existing_expanded, &desired_key_expanded) {
+                    lines[*line_idx] = format!("    IdentityFile {formatted_key}");
+                    changed = true;
+                }
+            }
+            None => {
+                extra_lines.push(format!("    IdentityFile {formatted_key}"));
+                changed = true;
+            }
+        }
+        if !matched.has_identities_only {
+            extra_lines.push("    IdentitiesOnly yes".to_owned());
+            changed = true;
+        }
+        if !extra_lines.is_empty() {
+            lines.splice(insert_at..insert_at, extra_lines);
+        }
+        if changed {
+            write_ssh_config_atomically(config_path, &lines, line_ending)?;
+        }
+        return Ok(SshConfigUpsertResult {
+            alias: matched.alias,
+            updated: changed,
+            remote_forward_conflict: matched.remote_forward_conflict,
+        });
+    }
+
+    let base_alias = sanitize_host_alias(&input.preferred_alias, &input.username, &input.host);
+    let mut alias = base_alias.clone();
+    let mut suffix = 2usize;
+    while used_aliases.contains(&alias.to_ascii_lowercase()) {
+        alias = format!("{base_alias}-{suffix}");
+        suffix += 1;
+    }
+
+    if !lines.is_empty() && !lines.last().is_some_and(|line| line.trim().is_empty()) {
+        lines.push(String::new());
+    }
+    lines.push("# Added by TunnelDesk".to_owned());
+    lines.push(format!("Host {alias}"));
+    lines.push(format!("    HostName {}", input.host));
+    lines.push(format!("    Port {}", input.ssh_port));
+    lines.push(format!("    User {}", input.username));
+    lines.push(format!("    IdentityFile {formatted_key}"));
+    lines.push("    IdentitiesOnly yes".to_owned());
+    if let Some(jump) = &input.jump_host {
+        let jump_spec = format!("{}@{}:{}", jump.username, jump.host, jump.ssh_port);
+        lines.push(format!("    ProxyJump {jump_spec}"));
+    }
+
+    write_ssh_config_atomically(config_path, &lines, line_ending)?;
+    Ok(SshConfigUpsertResult {
+        alias,
+        updated: true,
+        remote_forward_conflict: false,
+    })
+}
+
+fn write_ssh_config_atomically(
+    config_path: &Path,
+    lines: &[String],
+    line_ending: &str,
+) -> AppResult<()> {
+    if config_path.exists() {
+        let backup = config_path.with_file_name("config.bak.tunneldesk");
+        if fs::copy(config_path, &backup).is_ok() {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = fs::set_permissions(&backup, fs::Permissions::from_mode(0o600));
+            }
+        }
+    }
+    let mut content = lines.join(line_ending);
+    if !content.is_empty() {
+        content.push_str(line_ending);
+    }
+    let parent = config_path.parent().unwrap_or_else(|| Path::new("."));
+    let tmp = parent.join(format!(".config.tunneldesk.{}.tmp", uuid::Uuid::new_v4()));
+    {
+        use std::io::Write;
+        let mut file = {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .mode(0o600)
+                    .open(&tmp)
+            }
+            #[cfg(not(unix))]
+            {
+                fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&tmp)
+            }
+        }
+        .map_err(|_| AppError::new(ErrorCode::Storage, "Could not write local SSH config"))?;
+        file.write_all(content.as_bytes())
+            .map_err(|_| AppError::new(ErrorCode::Storage, "Could not write local SSH config"))?;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600));
+    }
+    if fs::rename(&tmp, config_path).is_err() {
+        let _ = fs::remove_file(&tmp);
+        return Err(AppError::new(
+            ErrorCode::Storage,
+            "Could not replace local SSH config",
+        ));
+    }
+    Ok(())
+}
+
+fn format_identity_path(path: &Path) -> String {
+    let raw = path.to_string_lossy();
+    let normalized = if cfg!(windows) {
+        raw.replace('\\', "/")
+    } else {
+        raw.into_owned()
+    };
+    if normalized.chars().any(char::is_whitespace) {
+        format!("\"{normalized}\"")
+    } else {
+        normalized
+    }
+}
+
+fn unquote_ssh_token(value: &str) -> String {
+    value
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'))
+        .unwrap_or(value)
+        .to_owned()
+}
+
+fn paths_equal(a: &str, b: &str) -> bool {
+    let norm = |s: &str| s.replace('\\', "/");
+    if cfg!(windows) {
+        norm(a).eq_ignore_ascii_case(&norm(b))
+    } else {
+        norm(a) == norm(b)
+    }
+}
+
+fn remote_forward_matches_port(spec: &str, port: u16) -> bool {
+    let port_part = spec.rsplit(':').next().unwrap_or(spec);
+    port_part.parse::<u16>().ok() == Some(port)
+}
+
+fn sanitize_host_alias(preferred: &str, username: &str, host: &str) -> String {
+    let clean = |raw: &str| -> String {
+        let mut out = String::new();
+        let mut prev_dash = false;
+        for ch in raw.chars() {
+            if ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-') {
+                out.push(ch);
+                prev_dash = false;
+            } else if !out.is_empty() && !prev_dash {
+                out.push('-');
+                prev_dash = true;
+            }
+        }
+        out.trim_matches('-').to_owned()
+    };
+    let candidate = clean(preferred);
+    if !candidate.is_empty() {
+        return candidate;
+    }
+    let fallback = clean(&format!("{username}-{host}"));
+    if !fallback.is_empty() {
+        fallback
+    } else {
+        "tunneldesk-server".to_owned()
+    }
 }
 
 fn is_concrete_alias(pattern: &str) -> bool {

@@ -19,7 +19,10 @@ use super::{
     auth::{AgentUnavailableError, authenticate},
     forwarding::{Forwarding, TrafficCounters},
     handler::{HostKeyVerifier, PinnedHandler, Trust},
-    remote_exec::{ListenerBindings, ListenerCheck, ListenerCheckError, RemoteProbe, run_probe},
+    remote_exec::{
+        ListenerBindings, ListenerCheck, ListenerCheckError, RemoteEnvInspection, RemoteProbe,
+        parse_remote_env_inspection, run_probe,
+    },
 };
 use crate::{
     diagnostics::{DiagnosticTarget, ProbeOutcome, ProbeResult, classify_curl},
@@ -60,6 +63,7 @@ pub struct SshSession {
     remote_port: Option<u16>,
     listener_check: Option<ListenerCheck>,
     requested_forward: bool,
+    synced_remote_env: bool,
     transport_ended: bool,
     transport_guard: Option<TransportGuard>,
     jump_handle: Option<client::Handle<PinnedHandler>>,
@@ -125,6 +129,7 @@ impl SshSession {
             remote_port: None,
             listener_check: None,
             requested_forward: false,
+            synced_remote_env: false,
             transport_ended: false,
             transport_guard: None,
             jump_handle: None,
@@ -154,6 +159,7 @@ impl SshSession {
             remote_port: None,
             listener_check: None,
             requested_forward: false,
+            synced_remote_env: false,
             transport_ended: false,
             transport_guard: Some(guard),
             jump_handle: None,
@@ -239,6 +245,7 @@ impl SshSession {
             remote_port: None,
             listener_check: None,
             requested_forward: false,
+            synced_remote_env: false,
             transport_ended: false,
             transport_guard: None,
             jump_handle: Some(jump_handle),
@@ -376,7 +383,7 @@ impl SshSession {
         let Some(port) = self.remote_port else {
             return ProbeResult::new(ProbeOutcome::ExecUnavailable);
         };
-        match run_probe(
+        let curl_result = match run_probe(
             &self.handle,
             RemoteProbe::Https {
                 protocol,
@@ -389,6 +396,109 @@ impl SshSession {
         {
             Ok(output) => classify_curl(output.exit, &output.stdout),
             Err(outcome) => ProbeResult::new(outcome),
+        };
+        if curl_result.outcome != ProbeOutcome::ToolUnavailable {
+            return curl_result;
+        }
+        match run_probe(
+            &self.handle,
+            RemoteProbe::HttpsPython {
+                protocol,
+                port,
+                target,
+            },
+            stop,
+        )
+        .await
+        {
+            Ok(output) => classify_curl(output.exit, &output.stdout),
+            Err(outcome) => ProbeResult::new(outcome),
+        }
+    }
+
+    pub(crate) async fn sync_remote_env(&mut self, lines: Vec<String>) -> AppResult<()> {
+        let output = run_probe(&self.handle, RemoteProbe::SyncRemoteEnv { lines: &lines }, &self.stop)
+            .await
+            .map_err(remote_exec_error)?;
+        if output.exit != Some(0) {
+            return Err(AppError::new(
+                ErrorCode::ListenerExecUnavailable,
+                "Could not update remote ~/.ssh/environment",
+            ));
+        }
+        self.synced_remote_env = true;
+        Ok(())
+    }
+
+    pub(crate) async fn clear_remote_env(&mut self) -> AppResult<()> {
+        let stop = CancellationToken::new();
+        let output = run_probe(&self.handle, RemoteProbe::ClearRemoteEnv, &stop)
+            .await
+            .map_err(remote_exec_error)?;
+        if output.exit != Some(0) {
+            return Err(AppError::new(
+                ErrorCode::ListenerExecUnavailable,
+                "Could not clear remote ~/.ssh/environment",
+            ));
+        }
+        self.synced_remote_env = false;
+        Ok(())
+    }
+
+    pub(crate) async fn inspect_remote_env(
+        &self,
+        expected_port: u16,
+        stop: &CancellationToken,
+    ) -> AppResult<RemoteEnvInspection> {
+        let output = run_probe(&self.handle, RemoteProbe::InspectRemoteEnv, stop)
+            .await
+            .map_err(remote_exec_error)?;
+        if output.exit != Some(0) {
+            return Err(AppError::new(
+                ErrorCode::ListenerOutputInvalid,
+                "Could not inspect remote SSH environment",
+            ));
+        }
+        let stdout = std::str::from_utf8(&output.stdout).map_err(|_| {
+            AppError::new(
+                ErrorCode::ListenerOutputInvalid,
+                "Remote SSH environment inspection returned invalid UTF-8",
+            )
+        })?;
+        parse_remote_env_inspection(stdout, expected_port).ok_or_else(|| {
+            AppError::new(
+                ErrorCode::ListenerOutputInvalid,
+                "Remote SSH environment inspection returned unrecognized output",
+            )
+        })
+    }
+
+    pub(crate) async fn install_authorized_key(
+        &self,
+        public_key: &str,
+        stop: &CancellationToken,
+    ) -> AppResult<bool> {
+        let output = run_probe(
+            &self.handle,
+            RemoteProbe::InstallAuthorizedKey { public_key },
+            stop,
+        )
+        .await
+        .map_err(remote_exec_error)?;
+        if output.exit != Some(0) {
+            return Err(AppError::new(
+                ErrorCode::ListenerExecUnavailable,
+                "Could not write public key to remote authorized_keys",
+            ));
+        }
+        let stdout = std::str::from_utf8(&output.stdout).unwrap_or_default().trim();
+        match stdout {
+            "ADDED" => Ok(true),
+            "EXISTS" => Ok(false),
+            _ => Err(AppError::new(
+                ErrorCode::ListenerOutputInvalid,
+                "Remote authorized_keys update returned unexpected output",
+            )),
         }
     }
 
@@ -427,6 +537,9 @@ impl SshSession {
 
     pub(crate) async fn cleanup(&mut self) -> DisconnectReport {
         self.forwarding.disable();
+        if self.synced_remote_env && !self.transport_ended {
+            let _ = timeout(CLEANUP_TIMEOUT, self.clear_remote_env()).await;
+        }
         let mut release = None;
         if self.requested_forward {
             release = Some(
@@ -512,6 +625,21 @@ impl SshSession {
             output.exit
         );
         String::from_utf8(output.stdout).context("Remote inspection did not return UTF-8")
+    }
+}
+
+fn remote_exec_error(outcome: ProbeOutcome) -> AppError {
+    match outcome {
+        ProbeOutcome::Cancelled => cancelled(),
+        ProbeOutcome::TimedOut => ssh_timeout(),
+        ProbeOutcome::ExecUnavailable => AppError::new(
+            ErrorCode::ListenerExecUnavailable,
+            "Could not execute remote SSH command",
+        ),
+        _ => AppError::new(
+            ErrorCode::ListenerOutputInvalid,
+            "Remote SSH command returned invalid output",
+        ),
     }
 }
 

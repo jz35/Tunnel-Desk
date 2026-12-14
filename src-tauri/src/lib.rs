@@ -13,5 +13,6 @@ pub mod proxy_commands;
 pub mod server_service;
 pub mod ssh;
 pub mod ssh_config;
+pub mod ssh_keys;
 pub mod storage;
 mod tunnel;

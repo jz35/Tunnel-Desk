@@ -5409,6 +5409,7 @@ dependencies = [
  "dbus-secret-service-keyring-store",
  "directories",
  "fs2",
+ "getrandom 0.3.4",
  "keyring-core",
  "rpassword",
  "rusqlite",

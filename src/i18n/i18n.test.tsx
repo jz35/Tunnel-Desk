@@ -110,6 +110,7 @@ describe('en-US component rendering and language switching', () => {
           local={noop}
           diagnose={noop}
           commands={noop}
+          setupKey={noop}
         />
         <ActivityLog
           activity={[{ seq: '1', serverId: englishServer.id, at: Date.now(), snapshot: { ...idle, state: 'connected', operationId: 'op', attemptId: 2 } }]}
@@ -148,6 +149,9 @@ describe('en-US component rendering and language switching', () => {
       pipCommand: 'pip install --proxy http://127.0.0.1:17892 <package>',
       dockerHint: 'docker build --build-arg https_proxy=http://127.0.0.1:17892 .',
       huggingfaceHint: 'https_proxy=http://127.0.0.1:17892 huggingface-cli download <repo>',
+      sshEnvEnable: 'cat <<EOF > ~/.ssh/environment',
+      sshEnvClear: 'rm -f ~/.ssh/environment',
+      sshdPermitEnvCommand: 'sudo sshd -t',
     })
     const pendingKey: PendingHostKey = {
       serverId: englishServer.id,
@@ -181,6 +185,9 @@ describe('en-US component rendering and language switching', () => {
     expect(screen.getByText(/set -gx https_proxy/)).toBeTruthy()
     fireEvent.click(screen.getByRole('tab', { name: 'Git & Tools' }))
     expect(screen.getByText(/huggingface-cli download/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('tab', { name: 'Remote IDE' }))
+    expect(screen.getByText(/sudo sshd -t/)).toBeTruthy()
+    expect(hasCjk(container.textContent)).toBe(false)
   })
 
   it('switches language via SettingsDialog and ServerSidebar toggle', async () => {

@@ -8,7 +8,7 @@ afterEach(cleanup)
 it('shows an established tunnel separately from an unverified proxy', () => {
   const action = vi.fn()
   render(<ConnectionPanel server={server} snapshot={{ ...idle, state: 'connected', operationId: 'op', health: 'unverified' }}
-    busy={false} connect={action} disconnect={action} edit={action} remove={action} forget={action} local={action} diagnose={action} commands={action} />)
+    busy={false} connect={action} disconnect={action} edit={action} remove={action} forget={action} local={action} diagnose={action} commands={action} setupKey={action} />)
   expect(screen.getByText('隧道已连接')).toBeTruthy()
   expect(screen.getByText('代理未验证')).toBeTruthy()
   expect(screen.queryByText('代理可用')).toBeNull()
@@ -18,7 +18,7 @@ it('lets the user cancel while the backend is connecting', () => {
   const cancel = vi.fn()
   const action = vi.fn()
   render(<ConnectionPanel server={server} snapshot={{ ...idle, state: 'connecting', operationId: 'op' }}
-    busy={false} connect={action} disconnect={cancel} edit={action} remove={action} forget={action} local={action} diagnose={action} commands={action} />)
+    busy={false} connect={action} disconnect={cancel} edit={action} remove={action} forget={action} local={action} diagnose={action} commands={action} setupKey={action} />)
   fireEvent.click(screen.getByRole('button', { name: '取消连接' }))
   expect(cancel).toHaveBeenCalledOnce()
 })
@@ -41,7 +41,7 @@ it('displays live traffic rates, totals, and active channels when connected', ()
       },
       history: [{ up: 100, down: 500 }, { up: 512, down: 2048 }],
     }}
-    busy={false} connect={action} disconnect={action} edit={action} remove={action} forget={action} local={action} diagnose={action} commands={action} />)
+    busy={false} connect={action} disconnect={action} edit={action} remove={action} forget={action} local={action} diagnose={action} commands={action} setupKey={action} />)
   expect(screen.getByText('实时流量')).toBeTruthy()
   expect(screen.getByText('2.00 KB/s')).toBeTruthy()
   expect(screen.getByText('512 B/s')).toBeTruthy()
@@ -56,8 +56,46 @@ it('shows configured jump host details in the route and session panels', () => {
       jumpHost: { host: 'bastion.corp', sshPort: 2222, username: 'jump', authMethod: 'agent', keyPath: null },
     }}
     snapshot={idle}
-    busy={false} connect={action} disconnect={action} edit={action} remove={action} forget={action} local={action} diagnose={action} commands={action} />)
+    busy={false} connect={action} disconnect={action} edit={action} remove={action} forget={action} local={action} diagnose={action} commands={action} setupKey={action} />)
   expect(screen.getByText('经 jump@bastion.corp:2222')).toBeTruthy()
   expect(screen.getByText('跳板机')).toBeTruthy()
   expect(screen.getByText('jump@bastion.corp:2222')).toBeTruthy()
+})
+
+it('shows remote env warning with quick fix action and one-click SSH key setup when connected', () => {
+  const action = vi.fn()
+  const openIde = vi.fn()
+  const setupKey = vi.fn()
+  render(<ConnectionPanel
+    server={{ ...server, syncRemoteEnv: true }}
+    snapshot={{
+      ...idle,
+      state: 'connected',
+      operationId: 'op',
+      health: 'healthy',
+      remoteEnvStatus: {
+        synced: true,
+        permitUserEnvironment: 'disabled',
+        usePam: 'disabled',
+        effectiveInSession: false,
+      },
+      keySetupStatus: {
+        keyPath: '/home/u/.ssh/id_ed25519',
+        createdNewKey: true,
+        remoteKeyAdded: true,
+        sshConfigPath: '/home/u/.ssh/config',
+        sshConfigAlias: 'fyp-server01',
+        sshConfigUpdated: true,
+        switchedToPrivateKey: true,
+        remoteForwardConflict: true,
+      },
+    }}
+    busy={false} connect={action} disconnect={action} edit={action} remove={action} forget={action} local={action} diagnose={action} commands={action} openIdeCommands={openIde} setupKey={setupKey} />)
+  expect(screen.getByText(/PermitUserEnvironment yes/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '查看修复命令' }))
+  expect(openIde).toHaveBeenCalledOnce()
+  expect(screen.getByText(/ssh fyp-server01/)).toBeTruthy()
+  expect(screen.getByText(/RemoteForward/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '配置免密私钥 & SSH Config' }))
+  expect(setupKey).toHaveBeenCalledOnce()
 })

@@ -7,7 +7,7 @@ import { DiagnosticsDialog } from './components/DiagnosticsDialog'
 import { Dialog } from './components/Dialog'
 import { HostKeyDialog } from './components/HostKeyDialog'
 import { BrandLogo, CloseIcon, PlusIcon, PowerIcon } from './components/Icons'
-import { ProxyCommandsDialog } from './components/ProxyCommandsDialog'
+import { ProxyCommandsDialog, type CommandTab } from './components/ProxyCommandsDialog'
 import { ServerEditor } from './components/ServerEditor'
 import { ServerSidebar } from './components/ServerSidebar'
 import { SettingsDialog } from './components/SettingsDialog'
@@ -28,7 +28,7 @@ function initialTheme(): Theme {
 
 type Panel = 'add' | 'edit' | 'delete' | 'forget' | 'credential' | 'local' | 'remote' | 'commands' | 'settings' | 'import'
 type Notice = { text: string; error?: boolean }
-type Modal = { kind: Panel; serverId?: string }
+type Modal = { kind: Panel; serverId?: string; commandsTab?: CommandTab }
 
 export function App() {
   const { locale, t } = useI18n()
@@ -61,7 +61,7 @@ export function App() {
     }
   }, [modal, pending, snapshot, seenCredentials])
 
-  function show(kind: Panel) { setModal({ kind, serverId: server?.id }) }
+  function show(kind: Panel, commandsTab?: CommandTab) { setModal({ kind, serverId: server?.id, commandsTab }) }
   function close() { setModal(null) }
   function cleanupNotice(result: Mutation<unknown>, text: string) {
     setNotice({ text: result.cleanupPending ? text + t.topbar.cleanupPendingSuffix : text, error: result.cleanupPending })
@@ -120,7 +120,17 @@ export function App() {
             if (warning) setNotice({ text: warning, error: true })
           })}
           edit={() => show('edit')} remove={() => show('delete')} forget={() => show('forget')}
-          local={() => show('local')} diagnose={() => show('remote')} commands={() => show('commands')} />
+          local={() => show('local')} diagnose={() => show('remote')}
+          commands={() => show('commands', 'bash')} openIdeCommands={() => show('commands', 'ide')}
+          setupKey={() => void run(async () => {
+            if (!snapshot?.operationId) return
+            const report = await desktop.setupSshKey(server.id, snapshot.operationId)
+            await refreshAfterMutation()
+            const base = t.connection.keySetupSuccessNotice(report.sshConfigAlias, report.keyPath, report.switchedToPrivateKey)
+            setNotice({
+              text: report.remoteForwardConflict ? `${base} ${t.connection.keySetupConflictWarning}` : base,
+            })
+          })} />
         <ActivityLog activity={store.activity.filter(entry => entry.serverId === server.id)}
           diagnostics={diagnostics.filter(run => !hiddenRuns.has(run.runId))} clear={() => {
             dispatch({ type: 'clearActivity' })
@@ -178,7 +188,7 @@ export function App() {
           mode={modal.kind} server={modalServer}
           operationId={store.connections[modalServer.id]?.state === 'connected' ? store.connections[modalServer.id].operationId : null}
           diagnostics={store.diagnostics} close={close} apply={value => dispatch({ type: 'diagnostic', value })} />}
-        {modal?.kind === 'commands' && modalServer && <ProxyCommandsDialog serverId={modalServer.id} close={close} />}
+        {modal?.kind === 'commands' && modalServer && <ProxyCommandsDialog serverId={modalServer.id} initialTab={modal.commandsTab} close={close} />}
         {modal?.kind === 'settings' && <SettingsDialog current={settings} close={close} save={async draft => {
           try { await desktop.saveSettings(draft); close(); setNotice({ text: t.settings.savedNotice }); await refreshAfterMutation() }
           catch (err) { if (errorCode(err) === 'revisionConflict') await refreshAfterMutation(); throw err }

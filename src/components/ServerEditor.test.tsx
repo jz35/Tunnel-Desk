@@ -80,3 +80,15 @@ it('configures an optional ProxyJump bastion host', async () => {
     { kind: 'keep' },
   ))
 })
+
+it('configures remote env sync and password-auth auto SSH key setup options', async () => {
+  const save = vi.fn(async () => {})
+  render(<ServerEditor server={server} defaults={server.proxy} active={false} close={vi.fn()} save={save} />)
+  fireEvent.click(screen.getByLabelText(/同步代理到远端 ~\/\.ssh\/environment/))
+  fireEvent.click(screen.getByLabelText(/首次密码连接成功后自动配置免密公钥与本机 ~\/\.ssh\/config/))
+  fireEvent.click(screen.getByRole('button', { name: '保存服务器' }))
+  await waitFor(() => expect(save).toHaveBeenCalledWith(
+    expect.objectContaining({ syncRemoteEnv: true, autoSetupSshKey: true }),
+    { kind: 'keep' },
+  ))
+})

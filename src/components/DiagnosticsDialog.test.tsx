@@ -16,11 +16,22 @@ it('uses a diagnostic run id to cancel without invoking disconnect, and shows HT
     phase: 'running', elapsedMs: null, target: 'https://example.com', result: null }
   vi.spyOn(desktop, 'diagnose').mockResolvedValue(run.runId)
   vi.spyOn(desktop, 'diagnosis').mockResolvedValue(run)
+  vi.spyOn(desktop, 'inspectRemoteEnv').mockResolvedValue({
+    envFileExists: true,
+    envFileManaged: true,
+    permitUserEnvironment: 'disabled',
+    usePam: 'disabled',
+    activeProxyEnv: null,
+    activeNoProxy: null,
+    effectiveForPort: false,
+  })
   const cancel = vi.spyOn(desktop, 'cancelDiagnosis').mockResolvedValue()
   const disconnect = vi.spyOn(desktop, 'disconnect')
   const props = { mode: 'remote' as const, server, operationId: 'op', close: vi.fn(), apply: vi.fn() }
   const view = render(<DiagnosticsDialog {...props} diagnostics={{ run }} />)
   fireEvent.click(screen.getByRole('button', { name: '开始检查' }))
+  expect(await screen.findByText(/检测到 sshd 未开启 PermitUserEnvironment/)).toBeTruthy()
+  expect(screen.getByRole('button', { name: /复制安全修复命令/ })).toBeTruthy()
   fireEvent.click(await screen.findByRole('button', { name: '取消诊断' }))
   await waitFor(() => expect(cancel).toHaveBeenCalledWith('run'))
   expect(disconnect).not.toHaveBeenCalled()

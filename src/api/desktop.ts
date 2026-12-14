@@ -7,7 +7,8 @@ import { messages } from '../i18n/messages'
 import type { Locale } from '../i18n/messages'
 import type {
   Bootstrap, Catalog, ConnectionSnapshot, CredentialUpdate, DetectedProxy, Diagnostic, DisconnectReport, HostDecision,
-  LocalResult, Mutation, PendingHostKey, ProxyCommands, ProxyConfig, PublicError, Server, ServerDraft, Settings, SshConfigEntry,
+  LocalResult, Mutation, PendingHostKey, ProxyCommands, ProxyConfig, PublicError, RemoteEnvInspection, Server, ServerDraft,
+  Settings, SshConfigEntry, SshKeySetupReport,
 } from '../types/contracts'
 
 export const desktop = {
@@ -32,6 +33,10 @@ export const desktop = {
   diagnose: (serverId: string, operationId: string) => invoke<string>('diagnose_server', { serverId, operationId }),
   diagnosis: (runId: string) => invoke<Diagnostic>('get_diagnostic_snapshot', { runId }),
   cancelDiagnosis: (runId: string) => invoke<void>('cancel_diagnostic', { runId }),
+  inspectRemoteEnv: (serverId: string, operationId: string) =>
+    invoke<RemoteEnvInspection>('inspect_remote_env', { serverId, operationId }),
+  setupSshKey: (serverId: string, operationId: string) =>
+    invoke<SshKeySetupReport>('setup_ssh_key', { serverId, operationId }),
   commands: (serverId: string) => invoke<ProxyCommands>('get_proxy_commands', { serverId }),
   saveSettings: (settings: Settings) => invoke<Settings>('save_settings', { settings }),
   setLocale: (locale: string) => invoke<void>('set_locale', { locale }),

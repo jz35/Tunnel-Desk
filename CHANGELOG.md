@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Remote IDE / Non-Interactive SSH Proxy Sync & Diagnostics**:
+  - Added per-server `syncRemoteEnv` option (SQLite `v6`) to write a managed proxy block to remote `~/.ssh/environment` on connect and automatically clean it up on disconnect/exit.
+  - Added `inspect_remote_env` diagnostics for `~/.ssh/environment`, `sshd` `PermitUserEnvironment` / `UsePAM`, and live non-interactive SSH proxy visibility, plus a **Remote IDE** tab in Proxy Commands with copyable `~/.ssh/environment` and safe `sshd_config` update snippets.
+- **Automated & One-Click Passwordless SSH Setup**:
+  - Added `ssh_keys` local Ed25519 keypair provisioning (reusing existing keys without overwriting encrypted keys), idempotent remote `~/.ssh/authorized_keys` installation, and atomic `~/.ssh/config` upsert with `.bak.tunneldesk` backup and `RemoteForward` port-conflict detection.
+  - Supports both automatic post-login setup (`autoSetupSshKey`) and on-demand one-click setup while connected, promoting password profiles to private-key auth automatically.
+- **Minimal Linux Server Fallbacks**:
+  - Added `/proc/net/tcp` (+ `/proc/net/tcp6`) fallback for remote listener verification when `ss` and `netstat` are unavailable, and a zero-dependency `python3` stdlib fallback for remote HTTPS proxy checks when `curl` is missing.
+- **Cross-Platform Hardening (Windows / macOS / Linux)**:
+  - Handled macOS Dock reopen when closed to tray, atomic `0o600` permissions for Unix SSH keys/configs, cross-platform `~` key path expansion, portable POSIX `sshd_config` command generation, and explicit platform bundle targets in `.github/workflows/release.yml`.
+
 ## [0.2.1] - 2026-12-13
 
 ### Added

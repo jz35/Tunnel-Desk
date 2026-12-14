@@ -24,6 +24,8 @@ fn desktop_serializes_large_sequence_exactly_and_flattens_configuration() {
         health_stale: false,
         cleanup: None,
         pending_host_key: None,
+        remote_env_status: None,
+        key_setup_status: None,
     };
     let encoded = serde_json::to_value(status).unwrap();
     assert_eq!(encoded["seq"], u64::MAX.to_string());
@@ -43,6 +45,8 @@ fn desktop_serializes_large_sequence_exactly_and_flattens_configuration() {
             proxy: ProxyConfig::default(),
             remote_port: 17893,
             auto_reconnect: true,
+            sync_remote_env: false,
+            auto_setup_ssh_key: false,
         },
         has_saved_credential: true,
         created_at: String::new(),

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { describeError, desktop } from '../api/desktop'
 import { useI18n } from '../i18n'
-import type { Diagnostic, LocalResult, Server } from '../types/contracts'
+import type { Diagnostic, LocalResult, RemoteEnvInspection, Server, SshdDirectiveState } from '../types/contracts'
 import { describeProbe } from '../utils/format'
 import { Dialog } from './Dialog'
 
@@ -12,16 +12,26 @@ export function DiagnosticsDialog({ mode, server, operationId, diagnostics, clos
   const [busy, setBusy] = useState(false)
   const [runId, setRun] = useState<string | null>(null)
   const [local, setLocal] = useState<LocalResult | null>(null)
+  const [remoteEnv, setRemoteEnv] = useState<RemoteEnvInspection | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const run = runId ? diagnostics[runId] : undefined
   const running = Boolean(runId && (!run || run.phase !== 'finished'))
+  const sshdLabel = (state: SshdDirectiveState) => state === 'enabled'
+    ? t.diagnostics.sshdStateEnabled
+    : state === 'disabled' ? t.diagnostics.sshdStateDisabled : t.diagnostics.sshdStateUnknown
   async function start() {
-    setError(null); setBusy(true)
+    setError(null); setNotice(null); setBusy(true)
     try {
       if (mode === 'local') { setLocal(null); setLocal(await desktop.localProbe(server.proxy)) }
       else if (operationId) {
-        const id = await desktop.diagnose(server.id, operationId)
+        setRemoteEnv(null)
+        const [id, envInfo] = await Promise.all([
+          desktop.diagnose(server.id, operationId),
+          desktop.inspectRemoteEnv(server.id, operationId).catch(() => null),
+        ])
         setRun(id)
+        setRemoteEnv(envInfo)
         apply(await desktop.diagnosis(id))
       }
     } catch (err) { setError(describeError(err, t.diagnostics.probeFailedFallback, locale)) }
@@ -32,6 +42,16 @@ export function DiagnosticsDialog({ mode, server, operationId, diagnostics, clos
     try { await desktop.cancelDiagnosis(runId); apply(await desktop.diagnosis(runId)) }
     catch (err) { setError(describeError(err, t.diagnostics.cancelFailedFallback, locale)) }
   }
+  async function copySshdFix() {
+    setError(null); setNotice(null)
+    try {
+      const bundle = await desktop.commands(server.id)
+      await desktop.copy(bundle.sshdPermitEnvCommand)
+      setNotice(t.diagnostics.copiedFixNotice)
+    } catch (err) {
+      setError(describeError(err, t.proxyCommands.copyFailedError, locale))
+    }
+  }
   return <Dialog title={mode === 'local' ? t.diagnostics.localTitle : t.diagnostics.remoteTitle} close={close}>
     <p className="muted">{mode === 'local' ? t.diagnostics.localDesc : t.diagnostics.remoteDesc}</p>
     <div aria-live="polite">
@@ -40,7 +60,21 @@ export function DiagnosticsDialog({ mode, server, operationId, diagnostics, clos
       {runId && <dl><div><dt>{t.diagnostics.status}</dt><dd>{run ? t.diagnostics.phases[run.phase] : t.diagnostics.preparing}</dd></div>
         {run && <div><dt>{t.diagnostics.target}</dt><dd>{run.target}</dd></div>}{run?.result && <div><dt>{t.diagnostics.result}</dt><dd>{describeProbe(run.result, locale)}</dd></div>}
         {run?.elapsedMs !== null && run?.elapsedMs !== undefined && <div><dt>{t.diagnostics.elapsed}</dt><dd>{run.elapsedMs} ms</dd></div>}</dl>}
+      {mode === 'remote' && remoteEnv && <section className="diag-section">
+        <h3>{t.diagnostics.remoteEnvSection}</h3>
+        <dl>
+          <div><dt>{t.diagnostics.envFileLabel}</dt><dd>{remoteEnv.envFileManaged ? t.diagnostics.envFileManaged : remoteEnv.envFileExists ? t.diagnostics.envFilePresent : t.diagnostics.envFileMissing}</dd></div>
+          <div><dt>{t.diagnostics.permitUserEnvLabel}</dt><dd>{sshdLabel(remoteEnv.permitUserEnvironment)}</dd></div>
+          <div><dt>{t.diagnostics.usePamLabel}</dt><dd>{sshdLabel(remoteEnv.usePam)}</dd></div>
+          <div><dt>{t.diagnostics.sessionProxyLabel}</dt><dd className="mono">{remoteEnv.activeProxyEnv ? t.diagnostics.sessionProxyEffective(remoteEnv.activeProxyEnv) : t.diagnostics.sessionProxyMissing}</dd></div>
+        </dl>
+        {remoteEnv.permitUserEnvironment === 'disabled' && <div className="notice">
+          <span>{t.diagnostics.permitUserEnvWarning}</span>
+          <button type="button" className="secondary" onClick={() => void copySshdFix()}>{t.diagnostics.copySshdFix}</button>
+        </div>}
+      </section>}
     </div>
+    {notice && <p className="notice" role="status">{notice}</p>}
     {error && <p className="notice error" role="alert">{error}</p>}
     <footer className="dialog-actions"><button className="secondary" onClick={close}>{t.common.close}</button>
       {running ? <button className="secondary" onClick={() => void cancel()}>{t.diagnostics.cancel}</button>

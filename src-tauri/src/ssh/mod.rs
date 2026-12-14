@@ -9,4 +9,5 @@ pub(crate) use auth::{KeyReadError, read_private_key};
 pub use client::{ProbeTarget, ProxyProtocol, SshSession};
 pub use forwarding::TrafficCounters;
 pub(crate) use handler::HostKeyVerifier;
+pub use remote_exec::{RemoteEnvInspection, RemoteEnvSyncStatus, SshdDirectiveState};
 pub(crate) use remote_exec::curl_command;

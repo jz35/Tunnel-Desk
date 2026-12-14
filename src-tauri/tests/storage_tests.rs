@@ -35,7 +35,7 @@ async fn config_survives_reopen_and_migration_is_repeatable() {
             row.get(0)
         })
         .unwrap();
-    assert_eq!(versions, 5);
+    assert_eq!(versions, 6);
 }
 
 #[tokio::test]
@@ -132,6 +132,8 @@ async fn migration_from_v4_adds_jump_host_and_roundtrips_config() {
          ALTER TABLE servers DROP COLUMN jump_username;
          ALTER TABLE servers DROP COLUMN jump_auth_method;
          ALTER TABLE servers DROP COLUMN jump_key_path;
+         ALTER TABLE servers DROP COLUMN sync_remote_env;
+         ALTER TABLE servers DROP COLUMN auto_setup_ssh_key;
          DELETE FROM schema_migrations WHERE version>=5;
          PRAGMA user_version=4;",
     )
@@ -158,6 +160,49 @@ async fn migration_from_v4_adds_jump_host_and_roundtrips_config() {
     let app = ctx.open().await;
     let reloaded = app.service().get(saved.id).await.unwrap();
     assert_eq!(reloaded.draft.jump_host, saved.draft.jump_host);
+    app.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn migration_from_v5_adds_remote_env_and_key_setup_flags() {
+    let ctx = TestContext::new();
+    let app = ctx.open().await;
+    let existing = app
+        .service()
+        .save(new_server(CredentialUpdate::Keep))
+        .await
+        .unwrap()
+        .value;
+    app.shutdown().await.unwrap();
+
+    let path = ctx.paths.database_path();
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch(
+        "ALTER TABLE servers DROP COLUMN sync_remote_env;
+         ALTER TABLE servers DROP COLUMN auto_setup_ssh_key;
+         DELETE FROM schema_migrations WHERE version>=6;
+         PRAGMA user_version=5;",
+    )
+    .unwrap();
+    drop(conn);
+
+    let app = ctx.open().await;
+    let migrated = app.service().get(existing.id).await.unwrap();
+    assert!(!migrated.draft.sync_remote_env);
+    assert!(!migrated.draft.auto_setup_ssh_key);
+
+    let mut input = new_server(CredentialUpdate::Keep);
+    input.draft.sync_remote_env = true;
+    input.draft.auto_setup_ssh_key = true;
+    let saved = app.service().save(input).await.unwrap().value;
+    assert!(saved.draft.sync_remote_env);
+    assert!(saved.draft.auto_setup_ssh_key);
+    app.shutdown().await.unwrap();
+
+    let app = ctx.open().await;
+    let reloaded = app.service().get(saved.id).await.unwrap();
+    assert!(reloaded.draft.sync_remote_env);
+    assert!(reloaded.draft.auto_setup_ssh_key);
     app.shutdown().await.unwrap();
 }
 
@@ -299,4 +344,12 @@ fn configuration_rejects_unsafe_addresses_and_invalid_ports() {
         bad_no_proxy.validate().unwrap_err().to_public().field,
         Some("noProxy")
     );
+
+    let mut tilde_draft = new_server(CredentialUpdate::Keep).draft;
+    tilde_draft.auth_method = AuthMethod::PrivateKey;
+    tilde_draft.key_path = Some(std::path::PathBuf::from("~/.ssh/id_ed25519"));
+    let validated_tilde = tilde_draft.validate().unwrap();
+    let expanded = validated_tilde.key_path.unwrap();
+    assert!(expanded.is_absolute());
+    assert!(expanded.ends_with("id_ed25519"));
 }

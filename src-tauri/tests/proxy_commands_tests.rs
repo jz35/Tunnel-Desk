@@ -1,6 +1,6 @@
 use tunneldesk::{
     models::ProxyProtocol,
-    proxy_commands::{generate, generate_with_options, generate_with_target},
+    proxy_commands::{generate, generate_with_options, generate_with_target, remote_env_lines},
 };
 
 #[test]
@@ -95,6 +95,17 @@ fn generates_fish_and_tool_templates_with_custom_no_proxy() {
     );
     assert!(bundle.docker_hint.contains("--build-arg no_proxy='localhost,*.internal.net,10.0.0.0/8'"));
     assert!(bundle.huggingface_hint.contains("https_proxy='http://127.0.0.1:17893'"));
+    assert!(bundle.ssh_env_enable.contains("HTTPS_PROXY=http://127.0.0.1:17893"));
+    assert!(bundle.ssh_env_enable.contains("chmod 600 ~/.ssh/environment.tmp"));
+    assert!(bundle.ssh_env_clear.contains("# >>> TunnelDesk managed >>>"));
+    assert!(bundle.sshd_permit_env_command.contains("PermitUserEnvironment yes"));
+    assert!(bundle.sshd_permit_env_command.contains("sshd -t"));
+
+    let env_lines = remote_env_lines(ProxyProtocol::Socks5, 17893, "localhost,127.0.0.1,::1");
+    assert_eq!(env_lines[0], "# >>> TunnelDesk managed >>>");
+    assert!(env_lines.contains(&"all_proxy=socks5h://127.0.0.1:17893".to_owned()));
+    assert!(env_lines.contains(&"ALL_PROXY=socks5h://127.0.0.1:17893".to_owned()));
+    assert_eq!(env_lines.last().unwrap(), "# <<< TunnelDesk managed <<<");
 
     assert!(
         generate_with_options(

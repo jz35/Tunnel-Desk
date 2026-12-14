@@ -1,8 +1,12 @@
 use std::fs;
 
 use tempfile::tempdir;
-use tunneldesk::ssh_config::{
-    JumpHostSuggestion, parse_ssh_config_file, scan_ssh_config_file,
+use tunneldesk::{
+    models::{AuthMethod, JumpHostConfig},
+    ssh_config::{
+        JumpHostSuggestion, SshConfigUpsert, parse_ssh_config_file, scan_ssh_config_file,
+        upsert_ssh_config_entry,
+    },
 };
 
 #[test]
@@ -131,4 +135,107 @@ fn scan_ssh_config_file_rejects_missing_path() {
     let dir = tempdir().unwrap();
     let missing = dir.path().join("nonexistent");
     assert!(scan_ssh_config_file(&missing, &[]).is_err());
+}
+
+#[test]
+fn upsert_creates_new_ssh_config_and_handles_non_ascii_alias_and_jump_host() {
+    let dir = tempdir().unwrap();
+    let cfg = dir.path().join(".ssh").join("config");
+    let key_path = dir.path().join(".ssh").join("id_ed25519");
+
+    let res = upsert_ssh_config_entry(
+        &cfg,
+        &SshConfigUpsert {
+            preferred_alias: "实验室服务器".into(),
+            host: "10.1.2.3".into(),
+            ssh_port: 2222,
+            username: "root".into(),
+            key_path: key_path.clone(),
+            jump_host: Some(JumpHostConfig {
+                host: "bastion.lab".into(),
+                ssh_port: 22,
+                username: "jump".into(),
+                auth_method: AuthMethod::Agent,
+                key_path: None,
+            }),
+            remote_port: 17892,
+        },
+    )
+    .unwrap();
+    assert!(res.updated);
+    assert!(!res.remote_forward_conflict);
+    assert_eq!(res.alias, "root-10.1.2.3");
+
+    let text = fs::read_to_string(&cfg).unwrap();
+    assert!(text.contains("Host root-10.1.2.3"));
+    assert!(text.contains("HostName 10.1.2.3"));
+    assert!(text.contains("Port 2222"));
+    assert!(text.contains("User root"));
+    assert!(text.contains("IdentitiesOnly yes"));
+    assert!(text.contains("ProxyJump jump@bastion.lab:22"));
+
+    let entries = parse_ssh_config_file(&cfg, cfg.parent().unwrap(), Some(dir.path())).unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].alias, "root-10.1.2.3");
+}
+
+#[test]
+fn upsert_updates_matching_host_in_place_creates_backup_and_detects_remote_forward() {
+    let dir = tempdir().unwrap();
+    let ssh_dir = dir.path().join(".ssh");
+    fs::create_dir_all(&ssh_dir).unwrap();
+    let cfg = ssh_dir.join("config");
+    let original = "\
+# Personal config
+Host fyp-server01
+    HostName 10.20.30.40
+    User root
+    RemoteForward 17892 127.0.0.1:7892
+    ServerAliveInterval 60
+";
+    fs::write(&cfg, original).unwrap();
+
+    let key_path = ssh_dir.join("id_ed25519");
+    let res = upsert_ssh_config_entry(
+        &cfg,
+        &SshConfigUpsert {
+            preferred_alias: "My Lab".into(),
+            host: "10.20.30.40".into(),
+            ssh_port: 22,
+            username: "root".into(),
+            key_path: key_path.clone(),
+            jump_host: None,
+            remote_port: 17892,
+        },
+    )
+    .unwrap();
+
+    assert!(res.updated);
+    assert!(res.remote_forward_conflict);
+    assert_eq!(res.alias, "fyp-server01");
+    assert_eq!(
+        fs::read_to_string(ssh_dir.join("config.bak.tunneldesk")).unwrap(),
+        original
+    );
+    let updated = fs::read_to_string(&cfg).unwrap();
+    assert!(updated.contains("ServerAliveInterval 60"));
+    assert!(updated.contains("IdentityFile "));
+    assert!(updated.contains("IdentitiesOnly yes"));
+
+    // Idempotent second run should report updated = false
+    let res2 = upsert_ssh_config_entry(
+        &cfg,
+        &SshConfigUpsert {
+            preferred_alias: "My Lab".into(),
+            host: "10.20.30.40".into(),
+            ssh_port: 22,
+            username: "root".into(),
+            key_path,
+            jump_host: None,
+            remote_port: 17892,
+        },
+    )
+    .unwrap();
+    assert!(!res2.updated);
+    assert!(res2.remote_forward_conflict);
 }

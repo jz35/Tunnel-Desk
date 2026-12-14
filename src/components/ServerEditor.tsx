@@ -10,11 +10,18 @@ type Props = { server?: Server; defaults: ProxyConfig; active: boolean; close: (
   save: (draft: ServerDraft, update: CredentialUpdate) => Promise<void> }
 function initialDraft(server: Server | undefined, proxy: ProxyConfig): ServerDraft {
   if (server) {
-    const { name, host, sshPort, username, authMethod, keyPath, jumpHost, remotePort, autoReconnect } = server
-    return { name, host, sshPort, username, authMethod, keyPath, jumpHost, remotePort, autoReconnect, proxy: server.proxy }
+    const {
+      name, host, sshPort, username, authMethod, keyPath, jumpHost, remotePort,
+      autoReconnect, syncRemoteEnv, autoSetupSshKey,
+    } = server
+    return {
+      name, host, sshPort, username, authMethod, keyPath, jumpHost, remotePort,
+      autoReconnect, syncRemoteEnv, autoSetupSshKey, proxy: server.proxy,
+    }
   }
   return { name: '', host: '', sshPort: 22, username: '', authMethod: 'privateKey',
-    keyPath: null, jumpHost: null, proxy, remotePort: 17892, autoReconnect: true }
+    keyPath: null, jumpHost: null, proxy, remotePort: 17892, autoReconnect: true,
+    syncRemoteEnv: false, autoSetupSshKey: false }
 }
 
 export function ServerEditor({ server, defaults, active, close, save }: Props) {
@@ -72,6 +79,7 @@ export function ServerEditor({ server, defaults, active, close, save }: Props) {
             const next = e.target.value === 'password' ? 'password' : e.target.value === 'agent' ? 'agent' : 'privateKey'
             change('authMethod', next)
             change('keyPath', null); setSecret('')
+            if (next !== 'password') change('autoSetupSshKey', false)
             setMethod(next === 'agent' && server?.hasSavedCredential ? 'forget' : 'keep')
           }}><option value="privateKey">{t.connection.authPrivateKey}</option><option value="agent">{t.connection.authAgent}</option><option value="password">{t.connection.authPassword}</option></select></label>
         </div>
@@ -124,6 +132,12 @@ export function ServerEditor({ server, defaults, active, close, save }: Props) {
           </div>}
         </div>
         <label className="checkbox"><input type="checkbox" checked={draft.autoReconnect} onChange={e => change('autoReconnect', e.target.checked)} /> {t.serverEditor.autoReconnect}</label>
+        <label className="checkbox"><input type="checkbox" checked={draft.syncRemoteEnv} onChange={e => change('syncRemoteEnv', e.target.checked)} /> {t.serverEditor.syncRemoteEnv}</label>
+        <p className="field-hint">{t.serverEditor.syncRemoteEnvHint}</p>
+        {draft.authMethod === 'password' && <>
+          <label className="checkbox"><input type="checkbox" checked={draft.autoSetupSshKey} onChange={e => change('autoSetupSshKey', e.target.checked)} /> {t.serverEditor.autoSetupSshKey}</label>
+          <p className="field-hint">{t.serverEditor.autoSetupSshKeyHint}</p>
+        </>}
         {draft.authMethod !== 'agent' && <>
           <label>{t.serverEditor.credential}<select value={method} onChange={e => {
             setMethod(e.target.value as typeof method); setSecret('')

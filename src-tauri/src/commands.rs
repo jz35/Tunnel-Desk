@@ -17,7 +17,9 @@ use crate::{
         SecretString, ServerDraft, ServerId, ServerView,
     },
     proxy_commands::ProxyCommandBundle,
+    ssh::RemoteEnvInspection,
     ssh_config::{SshConfigEntry, scan_default_ssh_config, scan_ssh_config_file},
+    ssh_keys::SshKeySetupReport,
 };
 
 type Response<T> = Result<T, PublicError>;
@@ -355,6 +357,28 @@ pub(crate) async fn cancel_diagnostic(
 ) -> Response<()> {
     let (service, _) = desktop.access(&window).await?;
     Ok(service.cancel_diagnostic(run_id)?)
+}
+
+#[tauri::command]
+pub(crate) async fn inspect_remote_env(
+    window: WebviewWindow,
+    desktop: State<'_, DesktopState>,
+    server_id: ServerId,
+    operation_id: OperationId,
+) -> Response<RemoteEnvInspection> {
+    let (service, _) = desktop.access(&window).await?;
+    Ok(service.inspect_remote_env(server_id, operation_id).await?)
+}
+
+#[tauri::command]
+pub(crate) async fn setup_ssh_key(
+    window: WebviewWindow,
+    desktop: State<'_, DesktopState>,
+    server_id: ServerId,
+    operation_id: OperationId,
+) -> Response<SshKeySetupReport> {
+    let (service, _) = desktop.access(&window).await?;
+    Ok(service.setup_ssh_key(server_id, operation_id).await?)
 }
 
 #[tauri::command]

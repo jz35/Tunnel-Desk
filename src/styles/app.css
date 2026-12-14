@@ -583,10 +583,39 @@ dd {
   font-weight: 500;
   color: var(--ink);
 }
+.session-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
 .session-forget {
   align-self: flex-start;
-  margin-top: 10px;
   padding-inline: 8px;
+}
+.session-setup-key {
+  align-self: flex-start;
+}
+.inline-action {
+  display: inline;
+  padding: 0;
+  font-size: inherit;
+  text-decoration: underline;
+}
+.diag-section {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.diag-section h3 {
+  font-size: 0.9rem;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.diag-section .notice {
+  margin-top: 10px;
+  flex-wrap: wrap;
 }
 
 .proxy-card-body {

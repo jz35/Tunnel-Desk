@@ -15,7 +15,7 @@ use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
 
 use super::{
-    Operation, ProbeRequest,
+    Operation, ProbeRequest, RemoteSessionOp,
     retry::{RetryClass, STABLE_CONNECTION, classify_failure, jitter, retry_delay},
 };
 use crate::{
@@ -26,9 +26,16 @@ use crate::{
     error::{AppError, AppResult, ErrorCode, FailureStage},
     events::{ConnectionState, DisconnectReport, Health, TrafficSnapshot},
     host_keys::{Endpoint, HostKey, HostKeyContext, cancelled},
-    models::{AuthMethod, JumpHostConfig, ProxyProtocol, SecretString, ServerDraft, ServerRecord},
+    models::{
+        AuthMethod, DEFAULT_NO_PROXY, JumpHostConfig, ProxyProtocol, SecretString, ServerDraft,
+        ServerRecord,
+    },
+    proxy_commands::remote_env_lines,
     server_service::ServerService,
-    ssh::{Authentication, HostKeyVerifier, KeyReadError, SshSession, read_private_key},
+    ssh::{
+        Authentication, HostKeyVerifier, KeyReadError, RemoteEnvSyncStatus, SshSession,
+        SshdDirectiveState, read_private_key,
+    },
 };
 
 const LOCAL_PERIOD: Duration = Duration::from_secs(30);
@@ -41,6 +48,7 @@ pub(crate) async fn run(
     config: ServerRecord,
     supplied: Option<SecretString>,
     mut probes: mpsc::Receiver<ProbeRequest>,
+    mut remote_ops: mpsc::Receiver<RemoteSessionOp>,
 ) {
     let mut context = operation.context;
     let draft = config.view.draft;
@@ -69,7 +77,9 @@ pub(crate) async fn run(
             stop: &stop,
             operation_key: &operation_key,
         };
-        let (failure, report, stable) = attempt.run(secret.as_ref(), &mut probes).await;
+        let (failure, report, stable) = attempt
+            .run(secret.as_ref(), &mut probes, &mut remote_ops)
+            .await;
         let (stage, error) = failure;
         let can_retry = draft.auto_reconnect
             && report.local_cleanup_complete
@@ -124,6 +134,7 @@ impl Attempt<'_> {
         &self,
         secret: Option<&SecretString>,
         probes: &mut mpsc::Receiver<ProbeRequest>,
+        remote_ops: &mut mpsc::Receiver<RemoteSessionOp>,
     ) -> (Failure, DisconnectReport, bool) {
         let mut session = None;
         let mut connected = None;
@@ -163,7 +174,11 @@ impl Attempt<'_> {
             })?;
             self.phase(ConnectionState::Connected);
             connected = Some(Instant::now());
-            let diagnostics = self.observe(ssh, target, probes);
+            self.run_post_connect_hooks(ssh).await;
+            if self.stop.is_cancelled() {
+                return Err((FailureStage::Transport, cancelled()));
+            }
+            let diagnostics = self.observe(ssh, target, probes, remote_ops);
             tokio::pin!(diagnostics);
             let error = tokio::select! {
                 biased;
@@ -303,11 +318,57 @@ impl Attempt<'_> {
         Ok(session)
     }
 
+    async fn run_post_connect_hooks(&self, ssh: &mut SshSession) {
+        if self.draft.sync_remote_env && !self.stop.is_cancelled() {
+            let no_proxy = self
+                .service
+                .get_settings()
+                .await
+                .map(|settings| settings.no_proxy)
+                .unwrap_or_else(|_| DEFAULT_NO_PROXY.into());
+            let lines = remote_env_lines(self.draft.proxy.protocol, self.draft.remote_port, &no_proxy);
+            let synced = ssh.sync_remote_env(lines).await.is_ok();
+            let status = match ssh.inspect_remote_env(self.draft.remote_port, self.stop).await {
+                Ok(inspection) => RemoteEnvSyncStatus {
+                    synced,
+                    permit_user_environment: inspection.permit_user_environment,
+                    use_pam: inspection.use_pam,
+                    effective_in_session: inspection.effective_for_port,
+                },
+                Err(_) => RemoteEnvSyncStatus {
+                    synced,
+                    permit_user_environment: SshdDirectiveState::Unknown,
+                    use_pam: SshdDirectiveState::Unknown,
+                    effective_in_session: false,
+                },
+            };
+            self.service
+                .tunnels
+                .set_remote_env_status(self.context, status);
+        }
+
+        if self.draft.auto_setup_ssh_key
+            && self.draft.auth_method == AuthMethod::Password
+            && self.context.attempt_id == 1
+            && !self.stop.is_cancelled()
+            && let Ok(key) = self.service.prepare_local_ssh_key().await
+            && let Ok(remote_added) = ssh
+                .install_authorized_key(&key.public_key_line, self.stop)
+                .await
+        {
+            let _ = self
+                .service
+                .finalize_ssh_key_setup(self.context, self.draft, &key, remote_added)
+                .await;
+        }
+    }
+
     async fn observe(
         &self,
         ssh: &SshSession,
         address: SocketAddr,
         probes: &mut mpsc::Receiver<ProbeRequest>,
+        remote_ops: &mut mpsc::Receiver<RemoteSessionOp>,
     ) {
         let protocol = match self.draft.proxy.protocol {
             ProxyProtocol::Http => crate::ssh::ProxyProtocol::Http,
@@ -328,6 +389,17 @@ impl Attempt<'_> {
                 biased;
                 _ = self.stop.cancelled() => return,
                 Some(job) = probes.recv() => (job.context == self.context).then_some(job),
+                Some(op) = remote_ops.recv() => {
+                    match op {
+                        RemoteSessionOp::InspectRemoteEnv { reply } => {
+                            let _ = reply.send(ssh.inspect_remote_env(self.draft.remote_port, self.stop).await);
+                        }
+                        RemoteSessionOp::InstallAuthorizedKey { public_key, reply } => {
+                            let _ = reply.send(ssh.install_authorized_key(&public_key, self.stop).await);
+                        }
+                    }
+                    None
+                }
                 _ = traffic_tick.tick() => {
                     let current = ssh.traffic();
                     let now = Instant::now();

@@ -101,6 +101,10 @@ pub struct ServerDraft {
     pub proxy: ProxyConfig,
     pub remote_port: u16,
     pub auto_reconnect: bool,
+    #[serde(default)]
+    pub sync_remote_env: bool,
+    #[serde(default)]
+    pub auto_setup_ssh_key: bool,
 }
 
 impl ServerDraft {
@@ -140,16 +144,20 @@ fn validate_username(username: &str, field: &'static str) -> AppResult<()> {
 
 fn validate_key_path(
     auth_method: AuthMethod,
-    #[allow(unused_mut)] mut key_path: Option<PathBuf>,
+    mut key_path: Option<PathBuf>,
     field: &'static str,
 ) -> AppResult<Option<PathBuf>> {
-    #[cfg(unix)]
     if auth_method == AuthMethod::PrivateKey
         && let Some(path) = &key_path
-        && let Some(rest) = path.to_str().and_then(|s| s.strip_prefix("~/"))
+        && let Some(raw) = path.to_str()
+        && let Some(rest) = raw.strip_prefix("~/").or_else(|| raw.strip_prefix("~\\"))
         && let Some(dirs) = directories::BaseDirs::new()
     {
-        key_path = Some(dirs.home_dir().join(rest));
+        let mut expanded = dirs.home_dir().to_path_buf();
+        for segment in rest.split(['/', '\\']).filter(|s| !s.is_empty()) {
+            expanded.push(segment);
+        }
+        key_path = Some(expanded);
     }
     match (auth_method, &key_path) {
         (AuthMethod::Password | AuthMethod::Agent, None) => Ok(None),

@@ -96,6 +96,8 @@ export function SshConfigImportDialog({ defaults, close, onImported }: Props) {
         proxy: defaults,
         remotePort: startPort + i,
         autoReconnect: true,
+        syncRemoteEnv: false,
+        autoSetupSshKey: false,
       }
       try {
         const saved = await desktop.save(draft, { kind: 'keep' })

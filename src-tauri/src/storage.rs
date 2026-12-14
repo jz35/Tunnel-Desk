@@ -14,8 +14,8 @@ use crate::{
     },
 };
 
-const SCHEMA_VERSION: u32 = 5;
-const SERVER_COLUMNS: &str = "id, revision, name, host, ssh_port, username, auth_method, key_path, proxy_host, proxy_port, proxy_protocol, remote_port, auto_reconnect, credential_ref, created_at, updated_at, jump_host, jump_port, jump_username, jump_auth_method, jump_key_path";
+const SCHEMA_VERSION: u32 = 6;
+const SERVER_COLUMNS: &str = "id, revision, name, host, ssh_port, username, auth_method, key_path, proxy_host, proxy_port, proxy_protocol, remote_port, auto_reconnect, credential_ref, created_at, updated_at, jump_host, jump_port, jump_username, jump_auth_method, jump_key_path, sync_remote_env, auto_setup_ssh_key";
 const CLEANUP_BATCH: u32 = 20;
 
 type Job<T> = Box<dyn FnOnce(&mut T) + Send>;
@@ -198,12 +198,14 @@ impl Storage {
                 draft
                     .jump_host
                     .as_ref()
-                    .and_then(|jump| jump.key_path.as_ref().and_then(|path| path.to_str()))
+                    .and_then(|jump| jump.key_path.as_ref().and_then(|path| path.to_str())),
+                draft.sync_remote_env,
+                draft.auto_setup_ssh_key,
             ];
             if expected.is_some() {
-                tx.execute("UPDATE servers SET revision=?2,name=?3,host=?4,ssh_port=?5,username=?6,auth_method=?7,key_path=?8,proxy_host=?9,proxy_port=?10,proxy_protocol=?11,remote_port=?12,auto_reconnect=?13,credential_ref=?14,created_at=?15,updated_at=?16,jump_host=?17,jump_port=?18,jump_username=?19,jump_auth_method=?20,jump_key_path=?21 WHERE id=?1", values)?;
+                tx.execute("UPDATE servers SET revision=?2,name=?3,host=?4,ssh_port=?5,username=?6,auth_method=?7,key_path=?8,proxy_host=?9,proxy_port=?10,proxy_protocol=?11,remote_port=?12,auto_reconnect=?13,credential_ref=?14,created_at=?15,updated_at=?16,jump_host=?17,jump_port=?18,jump_username=?19,jump_auth_method=?20,jump_key_path=?21,sync_remote_env=?22,auto_setup_ssh_key=?23 WHERE id=?1", values)?;
             } else {
-                tx.execute(&format!("INSERT INTO servers ({SERVER_COLUMNS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21)"), values)?;
+                tx.execute(&format!("INSERT INTO servers ({SERVER_COLUMNS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23)"), values)?;
             }
             if old_ref != credential_ref {
                 if let Some(new_ref) = credential_ref {
@@ -466,6 +468,20 @@ fn migrate(conn: &mut Connection, path: &std::path::Path, version: u32) -> AppRe
         )?;
         tx.pragma_update(None, "user_version", 5)?;
     }
+    if version < 6 {
+        tx.execute_batch(include_str!("../migrations/006_remote_env_and_key_setup.sql"))
+            .map_err(|_| {
+                AppError::new(
+                    ErrorCode::Migration,
+                    "The remote environment and SSH key setup migration failed",
+                )
+            })?;
+        tx.execute(
+            "INSERT INTO schema_migrations VALUES (6,?1)",
+            [timestamp()?],
+        )?;
+        tx.pragma_update(None, "user_version", 6)?;
+    }
     tx.commit()?;
     Ok(())
 }
@@ -534,6 +550,8 @@ fn parse_server(row: &Row<'_>) -> rusqlite::Result<ServerRecord> {
                 proxy: parse_proxy(row, 8)?,
                 remote_port: row.get(11)?,
                 auto_reconnect: row.get(12)?,
+                sync_remote_env: row.get(21)?,
+                auto_setup_ssh_key: row.get(22)?,
             },
             has_saved_credential: credential_ref.is_some(),
             created_at: row.get(14)?,

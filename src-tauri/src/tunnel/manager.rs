@@ -4,7 +4,7 @@ use std::{
     time::Duration,
 };
 
-use tokio::sync::{Mutex as AsyncMutex, broadcast, mpsc, watch};
+use tokio::sync::{Mutex as AsyncMutex, broadcast, mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -17,15 +17,28 @@ use crate::{
     },
     host_keys::{HostKeyContext, PendingHostKey},
     models::ServerId,
+    ssh::{RemoteEnvInspection, RemoteEnvSyncStatus},
+    ssh_keys::SshKeySetupReport,
 };
 
 const CLEANUP_WAIT: Duration = Duration::from_secs(18);
+
+pub(crate) enum RemoteSessionOp {
+    InspectRemoteEnv {
+        reply: oneshot::Sender<AppResult<RemoteEnvInspection>>,
+    },
+    InstallAuthorizedKey {
+        public_key: String,
+        reply: oneshot::Sender<AppResult<bool>>,
+    },
+}
 
 pub(crate) struct Operation {
     pub context: HostKeyContext,
     pub stop: CancellationToken,
     pub done: watch::Sender<Option<DisconnectReport>>,
     pub probes: mpsc::Sender<ProbeRequest>,
+    pub remote_ops: mpsc::Sender<RemoteSessionOp>,
 }
 
 pub(crate) type ProbeRequest = Arc<ProbeJob>;
@@ -186,7 +199,34 @@ impl TunnelManager {
         });
     }
 
-    pub fn register(&self, id: ServerId) -> (Arc<Operation>, mpsc::Receiver<ProbeRequest>) {
+    pub fn set_remote_env_status(&self, context: HostKeyContext, status: RemoteEnvSyncStatus) {
+        self.update(context, |slot, op| {
+            if slot.snapshot.state != ConnectionState::Connected || op.stop.is_cancelled() {
+                return false;
+            }
+            slot.snapshot.remote_env_status = Some(status);
+            true
+        });
+    }
+
+    pub fn set_key_setup_status(&self, context: HostKeyContext, report: SshKeySetupReport) {
+        self.update(context, |slot, op| {
+            if slot.snapshot.state != ConnectionState::Connected || op.stop.is_cancelled() {
+                return false;
+            }
+            slot.snapshot.key_setup_status = Some(report);
+            true
+        });
+    }
+
+    pub fn register(
+        &self,
+        id: ServerId,
+    ) -> (
+        Arc<Operation>,
+        mpsc::Receiver<ProbeRequest>,
+        mpsc::Receiver<RemoteSessionOp>,
+    ) {
         let mut slots = self.slots.lock().unwrap();
         let slot = slots.entry(id).or_insert_with(|| Slot {
             snapshot: ConnectionSnapshot::initial(id),
@@ -197,6 +237,7 @@ impl TunnelManager {
             "server gate must prevent a duplicate connection"
         );
         let (probes, probe_rx) = mpsc::channel(1);
+        let (remote_ops, remote_ops_rx) = mpsc::channel(8);
         let operation = Arc::new(Operation {
             context: HostKeyContext {
                 server_id: id,
@@ -206,6 +247,7 @@ impl TunnelManager {
             stop: CancellationToken::new(),
             done: watch::channel(None).0,
             probes,
+            remote_ops,
         });
         let seq = slot.snapshot.seq;
         slot.snapshot = ConnectionSnapshot::initial(id);
@@ -215,7 +257,7 @@ impl TunnelManager {
         slot.snapshot.state = ConnectionState::CheckingProxy;
         slot.active = Some(Arc::clone(&operation));
         self.publish(&mut slot.snapshot);
-        (operation, probe_rx)
+        (operation, probe_rx, remote_ops_rx)
     }
 
     pub fn phase(
@@ -399,10 +441,10 @@ mod tests {
     async fn stale_operation_cannot_publish_or_cancel_new_operation() {
         let manager = TunnelManager::default();
         let id = Uuid::new_v4();
-        let (old, _) = manager.register(id);
+        let (old, _, _) = manager.register(id);
         manager.phase(old.context, ConnectionState::CleaningUp, None);
         manager.finish(old.context, None, DisconnectReport::default());
-        let (new, _) = manager.register(id);
+        let (new, _, _) = manager.register(id);
         let before = manager.snapshot(id);
         manager.phase(old.context, ConnectionState::Connecting, None);
         manager.finish(
@@ -424,7 +466,7 @@ mod tests {
         let id = Uuid::new_v4();
         let mut events = manager.subscribe();
         for _ in 0..129 {
-            let (operation, _) = manager.register(id);
+            let (operation, _, _) = manager.register(id);
             manager.phase(operation.context, ConnectionState::CleaningUp, None);
             manager.finish(operation.context, None, DisconnectReport::default());
         }
@@ -441,7 +483,7 @@ mod tests {
     async fn late_attempt_cannot_mutate_the_new_snapshot() {
         let manager = TunnelManager::default();
         let id = Uuid::new_v4();
-        let (first, _) = manager.register(id);
+        let (first, _, _) = manager.register(id);
         manager.phase(first.context, ConnectionState::CleaningUp, None);
         manager.waiting_retry(
             first.context,

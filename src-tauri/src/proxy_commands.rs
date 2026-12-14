@@ -9,6 +9,8 @@ use crate::{
 
 const HTTP_VARIABLES: &str = "http_proxy https_proxy HTTP_PROXY HTTPS_PROXY";
 const SOCKS_VARIABLES: &str = "all_proxy ALL_PROXY";
+pub(crate) const REMOTE_ENV_BEGIN: &str = "# >>> TunnelDesk managed >>>";
+pub(crate) const REMOTE_ENV_END: &str = "# <<< TunnelDesk managed <<<";
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -24,6 +26,26 @@ pub struct ProxyCommandBundle {
     pub pip_command: String,
     pub docker_hint: String,
     pub huggingface_hint: String,
+    pub ssh_env_enable: String,
+    pub ssh_env_clear: String,
+    pub sshd_permit_env_command: String,
+}
+
+pub fn remote_env_lines(protocol: ProxyProtocol, port: u16, no_proxy: &str) -> Vec<String> {
+    let (scheme, vars) = match protocol {
+        ProxyProtocol::Http => ("http", HTTP_VARIABLES),
+        ProxyProtocol::Socks5 => ("socks5h", SOCKS_VARIABLES),
+    };
+    let proxy_url = format!("{scheme}://127.0.0.1:{port}");
+    let mut lines = Vec::with_capacity(8);
+    lines.push(REMOTE_ENV_BEGIN.to_owned());
+    for variable in vars.split_ascii_whitespace() {
+        lines.push(format!("{variable}={proxy_url}"));
+    }
+    lines.push(format!("no_proxy={no_proxy}"));
+    lines.push(format!("NO_PROXY={no_proxy}"));
+    lines.push(REMOTE_ENV_END.to_owned());
+    lines
 }
 
 pub fn generate(protocol: ProxyProtocol, port: u16) -> AppResult<ProxyCommandBundle> {
@@ -87,6 +109,26 @@ pub fn generate_with_options(
         }
     };
 
+    let env_lines = remote_env_lines(protocol, port, &no_proxy).join("\n");
+    let ssh_env_enable = format!(
+        "mkdir -p ~/.ssh && chmod 700 ~/.ssh && \\\n\
+         {{ [ -f ~/.ssh/environment ] && awk '/^{REMOTE_ENV_BEGIN}$/{{skip=1;next}} /^{REMOTE_ENV_END}$/{{skip=0;next}} !skip' ~/.ssh/environment || true; }} > ~/.ssh/environment.tmp && \\\n\
+         cat <<'EOF' >> ~/.ssh/environment.tmp\n{env_lines}\nEOF\n\
+         chmod 600 ~/.ssh/environment.tmp && mv -f ~/.ssh/environment.tmp ~/.ssh/environment"
+    );
+    let ssh_env_clear = format!(
+        "if [ -f ~/.ssh/environment ]; then\n\
+           awk '/^{REMOTE_ENV_BEGIN}$/{{skip=1;next}} /^{REMOTE_ENV_END}$/{{skip=0;next}} !skip' ~/.ssh/environment > ~/.ssh/environment.tmp\n\
+           if [ -s ~/.ssh/environment.tmp ]; then chmod 600 ~/.ssh/environment.tmp && mv -f ~/.ssh/environment.tmp ~/.ssh/environment; else rm -f ~/.ssh/environment.tmp ~/.ssh/environment; fi\n\
+         fi"
+    );
+    let sshd_permit_env_command = String::from(
+        "([ -f /etc/ssh/sshd_config.bak.tunneldesk ] || sudo cp /etc/ssh/sshd_config /etc/ssh/sshd_config.bak.tunneldesk) && \\\n\
+         sudo sh -c 'awk '\''BEGIN{done=0} /^[[:space:]]*#?[[:space:]]*PermitUserEnvironment([[:space:]]|$)/ && !done {print \"PermitUserEnvironment yes\"; done=1; next} {print} END{if(!done) print \"PermitUserEnvironment yes\"}'\'' /etc/ssh/sshd_config > /etc/ssh/sshd_config.tunneldesk.tmp && chmod 600 /etc/ssh/sshd_config.tunneldesk.tmp && mv -f /etc/ssh/sshd_config.tunneldesk.tmp /etc/ssh/sshd_config' && \\\n\
+         sudo sshd -t && \\\n\
+         (sudo systemctl reload sshd || sudo systemctl reload ssh || sudo service ssh reload || sudo launchctl kickstart -k system/com.openssh.sshd || sudo kill -HUP \"$(cat /run/sshd.pid /var/run/sshd.pid 2>/dev/null | head -n 1)\")"
+    );
+
     Ok(ProxyCommandBundle {
         enable,
         clear: format!("unset {HTTP_VARIABLES} {SOCKS_VARIABLES} no_proxy NO_PROXY"),
@@ -103,5 +145,8 @@ pub fn generate_with_options(
         huggingface_hint: format!(
             "https_proxy='{proxy_url}' all_proxy='{proxy_url}' huggingface-cli download <repo>"
         ),
+        ssh_env_enable,
+        ssh_env_clear,
+        sshd_permit_env_command,
     })
 }
