@@ -10,6 +10,7 @@ export function DiagnosticsDialog({ mode, server, operationId, diagnostics, clos
     close: () => void; apply: (diagnostic: Diagnostic) => void }) {
   const { locale, t } = useI18n()
   const [busy, setBusy] = useState(false)
+  const [fixingPermit, setFixingPermit] = useState(false)
   const [runId, setRun] = useState<string | null>(null)
   const [local, setLocal] = useState<LocalResult | null>(null)
   const [remoteEnv, setRemoteEnv] = useState<RemoteEnvInspection | null>(null)
@@ -52,6 +53,25 @@ export function DiagnosticsDialog({ mode, server, operationId, diagnostics, clos
       setError(describeError(err, t.proxyCommands.copyFailedError, locale))
     }
   }
+  async function enableSshdFix() {
+    if (!operationId) return
+    setError(null); setNotice(null); setFixingPermit(true)
+    try {
+      const updated = await desktop.enablePermitUserEnvironment(server.id, operationId)
+      setRemoteEnv(updated)
+      setNotice(t.diagnostics.enabledSshdFixNotice)
+    } catch (err) {
+      setError(describeError(err, t.diagnostics.probeFailedFallback, locale))
+    } finally {
+      setFixingPermit(false)
+    }
+  }
+  const permitNeedsFix = Boolean(
+    remoteEnv && (
+      remoteEnv.permitUserEnvironment === 'disabled' ||
+      (remoteEnv.permitUserEnvironment === 'unknown' && !remoteEnv.effectiveForPort)
+    )
+  )
   return <Dialog title={mode === 'local' ? t.diagnostics.localTitle : t.diagnostics.remoteTitle} close={close}>
     <p className="muted">{mode === 'local' ? t.diagnostics.localDesc : t.diagnostics.remoteDesc}</p>
     <div aria-live="polite">
@@ -68,9 +88,17 @@ export function DiagnosticsDialog({ mode, server, operationId, diagnostics, clos
           <div><dt>{t.diagnostics.usePamLabel}</dt><dd>{sshdLabel(remoteEnv.usePam)}</dd></div>
           <div><dt>{t.diagnostics.sessionProxyLabel}</dt><dd className="mono">{remoteEnv.activeProxyEnv ? t.diagnostics.sessionProxyEffective(remoteEnv.activeProxyEnv) : t.diagnostics.sessionProxyMissing}</dd></div>
         </dl>
-        {remoteEnv.permitUserEnvironment === 'disabled' && <div className="notice">
-          <span>{t.diagnostics.permitUserEnvWarning}</span>
-          <button type="button" className="secondary" onClick={() => void copySshdFix()}>{t.diagnostics.copySshdFix}</button>
+        {permitNeedsFix && remoteEnv && <div className="notice warning">
+          <span>{remoteEnv.permitUserEnvironment === 'disabled' ? t.diagnostics.permitUserEnvWarning : t.diagnostics.permitUserEnvUnknownWarning}</span>
+          <div className="remote-env-actions">
+            {remoteEnv.canConfigureSshd && operationId && (
+              <button type="button" className="primary" onClick={() => void enableSshdFix()} disabled={fixingPermit}>
+                {fixingPermit ? t.diagnostics.enablingSshdFix : t.diagnostics.enableSshdFix}
+              </button>
+            )}
+            <button type="button" className="secondary" onClick={() => void copySshdFix()}>{t.diagnostics.copySshdFix}</button>
+          </div>
+          <small className="muted">{t.diagnostics.reloadIdeHint}</small>
         </div>}
       </section>}
     </div>

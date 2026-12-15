@@ -123,10 +123,11 @@ pub fn generate_with_options(
          fi"
     );
     let sshd_permit_env_command = String::from(
-        "([ -f /etc/ssh/sshd_config.bak.tunneldesk ] || sudo cp /etc/ssh/sshd_config /etc/ssh/sshd_config.bak.tunneldesk) && \\\n\
-         sudo sh -c 'awk '\''BEGIN{done=0} /^[[:space:]]*#?[[:space:]]*PermitUserEnvironment([[:space:]]|$)/ && !done {print \"PermitUserEnvironment yes\"; done=1; next} {print} END{if(!done) print \"PermitUserEnvironment yes\"}'\'' /etc/ssh/sshd_config > /etc/ssh/sshd_config.tunneldesk.tmp && chmod 600 /etc/ssh/sshd_config.tunneldesk.tmp && mv -f /etc/ssh/sshd_config.tunneldesk.tmp /etc/ssh/sshd_config' && \\\n\
-         sudo sshd -t && \\\n\
-         (sudo systemctl reload sshd || sudo systemctl reload ssh || sudo service ssh reload || sudo launchctl kickstart -k system/com.openssh.sshd || sudo kill -HUP \"$(cat /run/sshd.pid /var/run/sshd.pid 2>/dev/null | head -n 1)\")"
+        "S=\"\"; [ \"$(id -u)\" -ne 0 ] && S=\"sudo\"; \\\n\
+         ([ -f /etc/ssh/sshd_config.bak.tunneldesk ] || $S cp /etc/ssh/sshd_config /etc/ssh/sshd_config.bak.tunneldesk) && \\\n\
+         $S sh -c 'awk '\''BEGIN{done=0} /^[[:space:]]*#?[[:space:]]*PermitUserEnvironment([[:space:]]|$)/ && !done {print \"PermitUserEnvironment yes\"; done=1; next} {print} END{if(!done) print \"PermitUserEnvironment yes\"}'\'' /etc/ssh/sshd_config > /etc/ssh/sshd_config.tunneldesk.tmp && chmod 600 /etc/ssh/sshd_config.tunneldesk.tmp && mv -f /etc/ssh/sshd_config.tunneldesk.tmp /etc/ssh/sshd_config' && \\\n\
+         $S sshd -t && \\\n\
+         ($S systemctl reload sshd 2>/dev/null || $S systemctl reload ssh 2>/dev/null || $S service ssh reload 2>/dev/null || $S launchctl kickstart -k system/com.openssh.sshd 2>/dev/null || { P=\"$(cat /run/sshd.pid /var/run/sshd.pid 2>/dev/null | head -n 1)\"; [ -n \"$P\" ] && $S kill -HUP \"$P\"; } || $S pkill -HUP -x sshd)"
     );
 
     Ok(ProxyCommandBundle {

@@ -122,6 +122,15 @@ export function App() {
           edit={() => show('edit')} remove={() => show('delete')} forget={() => show('forget')}
           local={() => show('local')} diagnose={() => show('remote')}
           commands={() => show('commands', 'bash')} openIdeCommands={() => show('commands', 'ide')}
+          enablePermitEnv={() => void run(async () => {
+            if (!snapshot?.operationId) return
+            const inspection = await desktop.enablePermitUserEnvironment(server.id, snapshot.operationId)
+            setNotice({
+              text: inspection.effectiveForPort
+                ? t.connection.remoteEnvEnabledNotice
+                : t.connection.remoteEnvEnabledPendingNotice,
+            })
+          })}
           setupKey={() => void run(async () => {
             if (!snapshot?.operationId) return
             const report = await desktop.setupSshKey(server.id, snapshot.operationId)

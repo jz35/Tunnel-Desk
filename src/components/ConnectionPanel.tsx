@@ -33,10 +33,10 @@ function buildSparklinePoints(values: number[], width: number, height: number, m
   }).join(' ')
 }
 
-export function ConnectionPanel({ server, snapshot, traffic, busy, connect, disconnect, edit, remove, forget, local, diagnose, commands, openIdeCommands, setupKey }:
+export function ConnectionPanel({ server, snapshot, traffic, busy, connect, disconnect, edit, remove, forget, local, diagnose, commands, openIdeCommands, enablePermitEnv, setupKey }:
   { server: Server; snapshot?: ConnectionSnapshot; traffic?: TrafficSeries; busy: boolean; connect: () => void; disconnect: () => void;
     edit: () => void; remove: () => void; forget: () => void; local: () => void; diagnose: () => void; commands: () => void;
-    openIdeCommands?: () => void; setupKey: () => void }) {
+    openIdeCommands?: () => void; enablePermitEnv?: () => void; setupKey: () => void }) {
   const { locale, t } = useI18n()
   const state = snapshot?.state ?? 'disconnected'
   const active = isActive(snapshot)
@@ -61,6 +61,13 @@ export function ConnectionPanel({ server, snapshot, traffic, busy, connect, disc
   const statusTone = connected ? 'connected' : active ? 'pending' : ''
   const dotTone = connected ? 'green' : active ? 'amber' : ''
   const primaryClass = 'primary' + (connected ? ' is-connected' : active ? ' is-pending' : '')
+  const remoteEnv = snapshot?.remoteEnvStatus
+  const permitNeedsFix = Boolean(
+    connected && remoteEnv && (
+      remoteEnv.permitUserEnvironment === 'disabled' ||
+      (remoteEnv.permitUserEnvironment === 'unknown' && !remoteEnv.effectiveInSession)
+    )
+  )
 
   return <>
     <header className="server-header">
@@ -133,12 +140,10 @@ export function ConnectionPanel({ server, snapshot, traffic, busy, connect, disc
         {connected && <><strong>{health}</strong>{snapshot?.checkedAt && ' · ' + timeLabel(snapshot.checkedAt, locale)}{snapshot?.checkedTarget && ' · ' + snapshot.checkedTarget}</>}
         {typeof remaining === 'number' && state === 'waitingRetry' && t.connection.retryInSeconds(remaining)}
         {snapshot?.checkOutcome && snapshot.checkOutcome !== 'success' && connected && <p>{getOutcomeLabel(snapshot.checkOutcome, locale)}</p>}
-        {connected && snapshot?.remoteEnvStatus && <p>
-          {snapshot.remoteEnvStatus.synced ? t.connection.remoteEnvSynced : t.connection.remoteEnvSyncFailed}
-          {snapshot.remoteEnvStatus.permitUserEnvironment === 'disabled' && <>
-            {' '}{t.connection.remoteEnvPermitWarning}{' '}
-            <button type="button" className="text-button inline-action" onClick={openIdeCommands ?? commands}>{t.connection.remoteEnvViewFix}</button>
-          </>}
+        {connected && remoteEnv && !permitNeedsFix && <p>
+          {remoteEnv.effectiveInSession
+            ? t.connection.remoteEnvEffective
+            : remoteEnv.synced ? t.connection.remoteEnvSynced : t.connection.remoteEnvSyncFailed}
         </p>}
         {connected && snapshot?.keySetupStatus && <p className="mono">
           {t.connection.keySetupReady(snapshot.keySetupStatus.sshConfigAlias)}
@@ -147,6 +152,26 @@ export function ConnectionPanel({ server, snapshot, traffic, busy, connect, disc
         {snapshot?.lastError && <p>{failureText(snapshot.lastError, locale)}</p>}
         {cleanup && <p>{cleanup}</p>}
       </div>
+
+      {permitNeedsFix && remoteEnv && (
+        <div className="notice warning remote-env-banner" role="alert">
+          <span>
+            {remoteEnv.permitUserEnvironment === 'disabled'
+              ? t.connection.remoteEnvPermitWarning
+              : t.connection.remoteEnvUnknownWarning}
+          </span>
+          <div className="remote-env-actions">
+            {remoteEnv.canConfigureSshd && enablePermitEnv && (
+              <button type="button" className="primary" onClick={enablePermitEnv} disabled={busy}>
+                {t.connection.remoteEnvEnableFix}
+              </button>
+            )}
+            <button type="button" className="secondary" onClick={openIdeCommands ?? commands}>
+              {t.connection.remoteEnvViewFix}
+            </button>
+          </div>
+        </div>
+      )}
     </section>
 
     <div className="detail-grid">

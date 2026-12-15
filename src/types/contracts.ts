@@ -37,12 +37,14 @@ export type RemoteEnvInspection = {
   activeProxyEnv: string | null
   activeNoProxy: string | null
   effectiveForPort: boolean
+  canConfigureSshd: boolean
 }
 export type RemoteEnvSyncStatus = {
   synced: boolean
   permitUserEnvironment: SshdDirectiveState
   usePam: SshdDirectiveState
   effectiveInSession: boolean
+  canConfigureSshd: boolean
 }
 export type SshKeySetupReport = {
   keyPath: string

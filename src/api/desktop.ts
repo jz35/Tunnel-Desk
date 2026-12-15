@@ -35,6 +35,8 @@ export const desktop = {
   cancelDiagnosis: (runId: string) => invoke<void>('cancel_diagnostic', { runId }),
   inspectRemoteEnv: (serverId: string, operationId: string) =>
     invoke<RemoteEnvInspection>('inspect_remote_env', { serverId, operationId }),
+  enablePermitUserEnvironment: (serverId: string, operationId: string) =>
+    invoke<RemoteEnvInspection>('enable_permit_user_environment', { serverId, operationId }),
   setupSshKey: (serverId: string, operationId: string) =>
     invoke<SshKeySetupReport>('setup_ssh_key', { serverId, operationId }),
   commands: (serverId: string) => invoke<ProxyCommands>('get_proxy_commands', { serverId }),

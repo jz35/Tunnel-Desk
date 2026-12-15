@@ -234,6 +234,7 @@ pub fn run() {
             commands::get_diagnostic_snapshot,
             commands::cancel_diagnostic,
             commands::inspect_remote_env,
+            commands::enable_permit_user_environment,
             commands::setup_ssh_key,
             commands::get_proxy_commands,
             commands::get_settings,

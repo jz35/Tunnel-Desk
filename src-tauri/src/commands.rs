@@ -371,6 +371,19 @@ pub(crate) async fn inspect_remote_env(
 }
 
 #[tauri::command]
+pub(crate) async fn enable_permit_user_environment(
+    window: WebviewWindow,
+    desktop: State<'_, DesktopState>,
+    server_id: ServerId,
+    operation_id: OperationId,
+) -> Response<RemoteEnvInspection> {
+    let (service, _) = desktop.access(&window).await?;
+    Ok(service
+        .enable_permit_user_environment(server_id, operation_id)
+        .await?)
+}
+
+#[tauri::command]
 pub(crate) async fn setup_ssh_key(
     window: WebviewWindow,
     desktop: State<'_, DesktopState>,

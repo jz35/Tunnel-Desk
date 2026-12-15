@@ -35,6 +35,7 @@ pub struct RemoteEnvInspection {
     pub active_proxy_env: Option<String>,
     pub active_no_proxy: Option<String>,
     pub effective_for_port: bool,
+    pub can_configure_sshd: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -44,6 +45,7 @@ pub struct RemoteEnvSyncStatus {
     pub permit_user_environment: SshdDirectiveState,
     pub use_pam: SshdDirectiveState,
     pub effective_in_session: bool,
+    pub can_configure_sshd: bool,
 }
 
 pub(super) enum RemoteProbe<'a> {
@@ -63,6 +65,7 @@ pub(super) enum RemoteProbe<'a> {
     },
     ClearRemoteEnv,
     InspectRemoteEnv,
+    EnablePermitUserEnvironment,
     InstallAuthorizedKey {
         public_key: &'a str,
     },
@@ -550,7 +553,34 @@ fn command(probe: RemoteProbe<'_>) -> String {
             "/bin/sh -c 'PATH=\"/usr/bin:/bin${{PATH:+:$PATH}}\"; f=\"$HOME/.ssh/environment\"; [ -f \"$f\" ] || exit 0; t=\"$HOME/.ssh/.environment.td.$$\"; : > \"$t\" || exit 1; skip=0; while IFS= read -r line || [ -n \"$line\" ]; do case \"$line\" in \"{REMOTE_ENV_BEGIN}\") skip=1 ;; \"{REMOTE_ENV_END}\") skip=0 ;; *) [ \"$skip\" -eq 0 ] && printf \"%s\\n\" \"$line\" >> \"$t\" ;; esac; done < \"$f\"; if [ -s \"$t\" ]; then chmod 600 \"$t\" && mv -f \"$t\" \"$f\" || {{ rm -f \"$t\"; exit 1; }}; else rm -f \"$t\" \"$f\"; fi'"
         ),
         RemoteProbe::InspectRemoteEnv => format!(
-            "/bin/sh -c 'PATH=\"/usr/sbin:/sbin:/usr/bin:/bin${{PATH:+:$PATH}}\"; printf \"TD_ENV_START\\n\"; printf \"HTTP_PROXY=%s\\nHTTPS_PROXY=%s\\nALL_PROXY=%s\\nNO_PROXY=%s\\n\" \"${{http_proxy:-${{HTTP_PROXY:-}}}}\" \"${{https_proxy:-${{HTTPS_PROXY:-}}}}\" \"${{all_proxy:-${{ALL_PROXY:-}}}}\" \"${{no_proxy:-${{NO_PROXY:-}}}}\"; f=\"$HOME/.ssh/environment\"; if [ -f \"$f\" ]; then printf \"ENV_FILE_EXISTS=1\\n\"; mg=0; while IFS= read -r l || [ -n \"$l\" ]; do [ \"$l\" = \"{REMOTE_ENV_BEGIN}\" ] && mg=1; done < \"$f\"; printf \"ENV_FILE_MANAGED=%s\\n\" \"$mg\"; else printf \"ENV_FILE_EXISTS=0\\nENV_FILE_MANAGED=0\\n\"; fi; printf \"TD_SSHD_T\\n\"; (sshd -T 2>/dev/null || /usr/sbin/sshd -T 2>/dev/null || true); printf \"TD_SSHD_CFG\\n\"; for cfg in /etc/ssh/sshd_config.d/*.conf /etc/ssh/sshd_config; do [ -r \"$cfg\" ] && printf \"TD_CFG_FILE\\n\" && cat \"$cfg\"; done; printf \"TD_ENV_END\\n\"'"
+            "/bin/sh -c 'PATH=\"/usr/sbin:/sbin:/usr/bin:/bin${{PATH:+:$PATH}}\"; printf \"TD_ENV_START\\n\"; printf \"HTTP_PROXY=%s\\nHTTPS_PROXY=%s\\nALL_PROXY=%s\\nNO_PROXY=%s\\n\" \"${{http_proxy:-${{HTTP_PROXY:-}}}}\" \"${{https_proxy:-${{HTTPS_PROXY:-}}}}\" \"${{all_proxy:-${{ALL_PROXY:-}}}}\" \"${{no_proxy:-${{NO_PROXY:-}}}}\"; f=\"$HOME/.ssh/environment\"; if [ -f \"$f\" ]; then printf \"ENV_FILE_EXISTS=1\\n\"; mg=0; while IFS= read -r l || [ -n \"$l\" ]; do [ \"$l\" = \"{REMOTE_ENV_BEGIN}\" ] && mg=1; done < \"$f\"; printf \"ENV_FILE_MANAGED=%s\\n\" \"$mg\"; else printf \"ENV_FILE_EXISTS=0\\nENV_FILE_MANAGED=0\\n\"; fi; if [ \"$(id -u)\" -eq 0 ] || (command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null); then printf \"CAN_CONFIGURE_SSHD=1\\n\"; else printf \"CAN_CONFIGURE_SSHD=0\\n\"; fi; printf \"TD_SSHD_T\\n\"; (sshd -T 2>/dev/null || /usr/sbin/sshd -T 2>/dev/null || true); printf \"TD_SSHD_CFG\\n\"; for cfg in /etc/ssh/sshd_config.d/*.conf /etc/ssh/sshd_config; do [ -r \"$cfg\" ] && printf \"TD_CFG_FILE\\n\" && cat \"$cfg\"; done; printf \"TD_ENV_END\\n\"'"
+        ),
+        RemoteProbe::EnablePermitUserEnvironment => String::from(
+            "/bin/sh -c 'PATH=\"/usr/sbin:/sbin:/usr/bin:/bin${PATH:+:$PATH}\"; \
+             if [ \"$(id -u)\" -eq 0 ]; then S=\"\"; \
+             elif command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then S=\"sudo -n\"; \
+             else exit 13; fi; \
+             cfg=\"/etc/ssh/sshd_config\"; \
+             bak=\"/etc/ssh/sshd_config.bak.tunneldesk\"; \
+             tmp=\"/etc/ssh/sshd_config.tunneldesk.tmp.$$\"; \
+             [ -f \"$cfg\" ] || exit 2; \
+             [ -f \"$bak\" ] || $S cp \"$cfg\" \"$bak\" || exit 3; \
+             ($S awk '\''BEGIN{done=0} /^[[:space:]]*#?[[:space:]]*PermitUserEnvironment([[:space:]]|$)/ && !done {print \"PermitUserEnvironment yes\"; done=1; next} {print} END{if(!done) print \"PermitUserEnvironment yes\"}'\'' \"$cfg\" | $S tee \"$tmp\" >/dev/null && [ -s \"$tmp\" ] && $S chmod 600 \"$tmp\" && $S mv -f \"$tmp\" \"$cfg\") || { $S rm -f \"$tmp\"; exit 4; }; \
+             if ! $S sshd -t >/dev/null 2>&1; then \
+               $S cp \"$bak\" \"$cfg\" >/dev/null 2>&1 || true; \
+               exit 5; \
+             fi; \
+             if $S systemctl reload sshd >/dev/null 2>&1 || \
+                $S systemctl reload ssh >/dev/null 2>&1 || \
+                $S service ssh reload >/dev/null 2>&1 || \
+                $S launchctl kickstart -k system/com.openssh.sshd >/dev/null 2>&1; then \
+               exit 0; \
+             fi; \
+             P=\"$(cat /run/sshd.pid /var/run/sshd.pid 2>/dev/null | head -n 1)\"; \
+             if [ -n \"$P\" ] && $S kill -HUP \"$P\" >/dev/null 2>&1; then \
+               exit 0; \
+             fi; \
+             $S pkill -HUP -x sshd >/dev/null 2>&1 || exit 6'"
         ),
         RemoteProbe::InstallAuthorizedKey { public_key } => {
             let quoted = shell_quote(public_key.trim()).unwrap_or_else(|| "''".to_owned());
@@ -579,6 +609,7 @@ pub(crate) fn parse_remote_env_inspection(
     let mut active_no_proxy = None;
     let mut env_file_exists = false;
     let mut env_file_managed = false;
+    let mut can_configure_sshd = false;
 
     for line in header.lines() {
         let Some((key, value)) = line.split_once('=') else {
@@ -593,6 +624,7 @@ pub(crate) fn parse_remote_env_inspection(
             "NO_PROXY" => active_no_proxy = non_empty,
             "ENV_FILE_EXISTS" => env_file_exists = trimmed == "1",
             "ENV_FILE_MANAGED" => env_file_managed = trimmed == "1",
+            "CAN_CONFIGURE_SSHD" => can_configure_sshd = trimmed == "1",
             _ => {}
         }
     }
@@ -616,9 +648,11 @@ pub(crate) fn parse_remote_env_inspection(
 
     if permit_user_environment == SshdDirectiveState::Unknown || use_pam == SshdDirectiveState::Unknown {
         let mut in_match = false;
+        let mut saw_cfg_file = false;
         for line in sshd_cfg.lines() {
             let trimmed = line.trim();
             if trimmed == "TD_CFG_FILE" {
+                saw_cfg_file = true;
                 in_match = false;
                 continue;
             }
@@ -648,6 +682,10 @@ pub(crate) fn parse_remote_env_inspection(
                 use_pam = parse_sshd_bool(value);
             }
         }
+        // OpenSSH defaults PermitUserEnvironment to "no" when omitted or commented out.
+        if permit_user_environment == SshdDirectiveState::Unknown && saw_cfg_file {
+            permit_user_environment = SshdDirectiveState::Disabled;
+        }
     }
 
     let effective_for_port = [&https_proxy, &http_proxy, &all_proxy]
@@ -664,6 +702,7 @@ pub(crate) fn parse_remote_env_inspection(
         active_proxy_env,
         active_no_proxy,
         effective_for_port,
+        can_configure_sshd,
     })
 }
 
@@ -946,6 +985,28 @@ TD_ENV_END
         assert_eq!(parsed.permit_user_environment, SshdDirectiveState::Disabled);
         assert_eq!(parsed.use_pam, SshdDirectiveState::Disabled);
         assert!(!parsed.effective_for_port);
+        assert!(!parsed.can_configure_sshd);
+
+        let omitted_directive = "\
+TD_ENV_START
+HTTP_PROXY=
+HTTPS_PROXY=
+ALL_PROXY=
+NO_PROXY=
+ENV_FILE_EXISTS=1
+ENV_FILE_MANAGED=1
+CAN_CONFIGURE_SSHD=1
+TD_SSHD_T
+TD_SSHD_CFG
+TD_CFG_FILE
+#PermitUserEnvironment no
+UsePAM yes
+TD_ENV_END
+";
+        let parsed = parse_remote_env_inspection(omitted_directive, 17892).unwrap();
+        assert_eq!(parsed.permit_user_environment, SshdDirectiveState::Disabled);
+        assert_eq!(parsed.use_pam, SshdDirectiveState::Enabled);
+        assert!(parsed.can_configure_sshd);
         assert!(parse_remote_env_inspection("truncated", 17892).is_none());
     }
 }
