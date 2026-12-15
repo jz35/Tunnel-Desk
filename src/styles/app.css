@@ -743,6 +743,22 @@ dd {
   border-color: var(--danger-border);
   color: var(--danger);
 }
+.notice.warning {
+  background: var(--warn-soft, rgba(245, 158, 11, 0.12));
+  border-color: var(--warn-border, rgba(245, 158, 11, 0.38));
+  color: var(--ink);
+  flex-wrap: wrap;
+}
+.remote-env-banner {
+  margin-top: 12px;
+  margin-bottom: 0;
+}
+.remote-env-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
 
 /* Dialogs & Forms */
 dialog {

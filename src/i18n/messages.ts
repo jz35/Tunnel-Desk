@@ -98,8 +98,13 @@ export interface Messages {
     viaJump: (target: string) => string
     syncRemoteEnv: string
     remoteEnvSynced: string
+    remoteEnvEffective: string
     remoteEnvSyncFailed: string
     remoteEnvPermitWarning: string
+    remoteEnvUnknownWarning: string
+    remoteEnvEnableFix: string
+    remoteEnvEnabledNotice: string
+    remoteEnvEnabledPendingNotice: string
     remoteEnvViewFix: string
     setupSshKey: string
     settingUpSshKey: string
@@ -228,6 +233,11 @@ export interface Messages {
     sshdStateDisabled: string
     sshdStateUnknown: string
     permitUserEnvWarning: string
+    permitUserEnvUnknownWarning: string
+    enableSshdFix: string
+    enablingSshdFix: string
+    enabledSshdFixNotice: string
+    reloadIdeHint: string
     copySshdFix: string
     copiedFixNotice: string
   }
@@ -425,8 +435,13 @@ export const messages: Record<Locale, Messages> = {
       viaJump: target => `经 ${target}`,
       syncRemoteEnv: '同步 ~/.ssh/environment',
       remoteEnvSynced: '已同步代理到远端 ~/.ssh/environment（适配 Remote IDE / 非交互式 SSH）。',
+      remoteEnvEffective: '已验证新 SSH 非交互式会话自动加载代理（适配 Antigravity / VS Code Remote）。',
       remoteEnvSyncFailed: '同步远端 ~/.ssh/environment 失败，非交互式 SSH 可能无法读取代理。',
-      remoteEnvPermitWarning: '远端 sshd 未启用 PermitUserEnvironment yes，非交互式 SSH 会话暂未加载 ~/.ssh/environment。',
+      remoteEnvPermitWarning: '远端 sshd 未启用 PermitUserEnvironment yes，Antigravity / VS Code Remote 等非交互式会话暂未加载代理。',
+      remoteEnvUnknownWarning: '无法确认远端 sshd 是否启用 PermitUserEnvironment，且新会话未读到代理变量，Remote IDE 可能无法联网。',
+      remoteEnvEnableFix: '一键开启 PermitUserEnvironment',
+      remoteEnvEnabledNotice: '已开启 PermitUserEnvironment yes 并重载 sshd，新 SSH 会话代理已生效。请重载或重连 Antigravity / VS Code Remote 远端窗口以刷新远端进程环境。',
+      remoteEnvEnabledPendingNotice: '已开启 PermitUserEnvironment yes 并重载 sshd，但新会话暂未读到对应端口代理，请检查 ~/.ssh/environment 或重新连接。',
       remoteEnvViewFix: '查看修复命令',
       setupSshKey: '配置免密私钥 & SSH Config',
       settingUpSshKey: '正在配置免密登录…',
@@ -560,6 +575,11 @@ export const messages: Record<Locale, Messages> = {
       sshdStateDisabled: '未开启 (no)',
       sshdStateUnknown: '无法确认（无权限读取 sshd_config）',
       permitUserEnvWarning: '检测到 sshd 未开启 PermitUserEnvironment yes，Antigravity / VS Code Remote 等非交互式会话将无法读取 ~/.ssh/environment。',
+      permitUserEnvUnknownWarning: '无法读取 sshd_config 且新会话未加载代理变量，Antigravity / VS Code Remote 等非交互式会话可能无法走代理。',
+      enableSshdFix: '一键开启并验证',
+      enablingSshdFix: '正在开启并重载 sshd…',
+      enabledSshdFixNotice: '已开启 PermitUserEnvironment yes 并重载 sshd。请重载或重连 Antigravity / VS Code Remote 远端窗口，使远端服务继承新代理。',
+      reloadIdeHint: '提示：修改 sshd_config 后，已驻留的 Antigravity / VS Code Remote 远端进程仍持有旧环境，请重载或重连远端窗口。',
       copySshdFix: '复制安全修复命令（备份 + sshd -t 校验）',
       copiedFixNotice: '已复制 sshd_config 修复命令到剪贴板。',
     },
@@ -822,8 +842,13 @@ export const messages: Record<Locale, Messages> = {
       viaJump: target => `via ${target}`,
       syncRemoteEnv: 'Sync ~/.ssh/environment',
       remoteEnvSynced: 'Synced proxy settings to remote ~/.ssh/environment (for Remote IDE / non-interactive SSH).',
+      remoteEnvEffective: 'Verified proxy env is active in fresh non-interactive SSH sessions (for Antigravity / VS Code Remote).',
       remoteEnvSyncFailed: 'Failed to sync remote ~/.ssh/environment; non-interactive SSH sessions may lack proxy env.',
-      remoteEnvPermitWarning: 'Remote sshd does not enable PermitUserEnvironment yes, so non-interactive SSH sessions did not load ~/.ssh/environment.',
+      remoteEnvPermitWarning: 'Remote sshd does not enable PermitUserEnvironment yes, so Remote IDEs (Antigravity, VS Code Remote) did not load proxy env.',
+      remoteEnvUnknownWarning: 'Could not verify PermitUserEnvironment on remote sshd and fresh sessions lack proxy env; Remote IDEs may fail to connect.',
+      remoteEnvEnableFix: 'Enable PermitUserEnvironment',
+      remoteEnvEnabledNotice: 'Enabled PermitUserEnvironment yes and reloaded sshd; verified in a fresh SSH session. Reload or reconnect your Remote IDE window (Antigravity / VS Code Remote) so its remote server restarts with proxy env.',
+      remoteEnvEnabledPendingNotice: 'Enabled PermitUserEnvironment yes and reloaded sshd, but the fresh session did not yet report the expected proxy port. Check ~/.ssh/environment or reconnect.',
       remoteEnvViewFix: 'View Fix Command',
       setupSshKey: 'Setup SSH Key & ~/.ssh/config',
       settingUpSshKey: 'Configuring SSH key…',
@@ -957,6 +982,11 @@ export const messages: Record<Locale, Messages> = {
       sshdStateDisabled: 'Disabled (no)',
       sshdStateUnknown: 'Unknown (sshd_config unreadable)',
       permitUserEnvWarning: 'sshd has PermitUserEnvironment disabled, so Remote IDEs (Antigravity, VS Code Remote, Cursor) cannot read ~/.ssh/environment.',
+      permitUserEnvUnknownWarning: 'sshd_config is unreadable and fresh sessions have no proxy env; Remote IDEs may bypass the proxy.',
+      enableSshdFix: 'Enable & Verify',
+      enablingSshdFix: 'Enabling & reloading sshd…',
+      enabledSshdFixNotice: 'Enabled PermitUserEnvironment yes and reloaded sshd. Reload or reconnect your Remote IDE window (Antigravity / VS Code Remote) so its remote server picks up the proxy.',
+      reloadIdeHint: 'Tip: Already-running Remote IDE servers (Antigravity / VS Code Remote) keep their old environment until you reload or reconnect the remote window.',
       copySshdFix: 'Copy Safe Fix Command (backup + sshd -t)',
       copiedFixNotice: 'Copied sshd_config fix command to clipboard.',
     },

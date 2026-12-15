@@ -33,8 +33,8 @@ use crate::{
     proxy_commands::remote_env_lines,
     server_service::ServerService,
     ssh::{
-        Authentication, HostKeyVerifier, KeyReadError, RemoteEnvSyncStatus, SshSession,
-        SshdDirectiveState, read_private_key,
+        Authentication, HostKeyVerifier, KeyReadError, RemoteEnvInspection, RemoteEnvSyncStatus,
+        SshSession, SshdDirectiveState, read_private_key,
     },
 };
 
@@ -174,11 +174,11 @@ impl Attempt<'_> {
             })?;
             self.phase(ConnectionState::Connected);
             connected = Some(Instant::now());
-            self.run_post_connect_hooks(ssh).await;
+            self.run_post_connect_hooks(ssh, target, secret).await;
             if self.stop.is_cancelled() {
                 return Err((FailureStage::Transport, cancelled()));
             }
-            let diagnostics = self.observe(ssh, target, probes, remote_ops);
+            let diagnostics = self.observe(ssh, target, secret, probes, remote_ops);
             tokio::pin!(diagnostics);
             let error = tokio::select! {
                 biased;
@@ -318,7 +318,134 @@ impl Attempt<'_> {
         Ok(session)
     }
 
-    async fn run_post_connect_hooks(&self, ssh: &mut SshSession) {
+    fn build_silent_verifier(&self, endpoint: Endpoint) -> (HostKeyVerifier, watch::Receiver<bool>) {
+        let service = self.service.clone();
+        let previous_key = self.operation_key.lock().unwrap().get(&endpoint).cloned();
+        let (_waiting, waiting_rx) = watch::channel(false);
+        let verify: HostKeyVerifier = Box::new(move |key| {
+            Box::pin(async move {
+                service
+                    .host_keys
+                    .verify_retry(service.storage(), endpoint, &key, previous_key.as_ref())
+                    .await?;
+                Ok(())
+            })
+        });
+        (verify, waiting_rx)
+    }
+
+    async fn open_probe_session(
+        &self,
+        target: SocketAddr,
+        secret: Option<&SecretString>,
+    ) -> AppResult<SshSession> {
+        let target_endpoint = Endpoint {
+            host: self.draft.host.clone(),
+            port: self.draft.ssh_port,
+        };
+        let (target_verify, target_waiting_rx) = self.build_silent_verifier(target_endpoint);
+        let mut probe_ssh = if let Some(jump) = &self.draft.jump_host {
+            let jump_endpoint = Endpoint {
+                host: jump.host.clone(),
+                port: jump.ssh_port,
+            };
+            let (jump_verify, jump_waiting_rx) = self.build_silent_verifier(jump_endpoint);
+            let jump_auth = build_jump_auth(jump).await?;
+            SshSession::open_via_jump(
+                (&jump.host, jump.ssh_port),
+                &jump.username,
+                jump_auth,
+                jump_verify,
+                jump_waiting_rx,
+                (&self.draft.host, self.draft.ssh_port),
+                target,
+                self.stop.clone(),
+                target_verify,
+                target_waiting_rx,
+            )
+            .await?
+        } else {
+            SshSession::open_verified(
+                (&self.draft.host, self.draft.ssh_port),
+                target,
+                self.stop.clone(),
+                target_verify,
+                target_waiting_rx,
+            )
+            .await?
+        };
+        let auth = build_auth(self.draft, secret).await?;
+        probe_ssh.authenticate(&self.draft.username, auth).await?;
+        Ok(probe_ssh)
+    }
+
+    async fn inspect_remote_env_fresh(
+        &self,
+        ssh: &SshSession,
+        target: SocketAddr,
+        secret: Option<&SecretString>,
+        prefer_fresh: bool,
+    ) -> AppResult<RemoteEnvInspection> {
+        let current = if !prefer_fresh {
+            let inspection = ssh
+                .inspect_remote_env(self.draft.remote_port, self.stop)
+                .await?;
+            if inspection.effective_for_port
+                || inspection.permit_user_environment == SshdDirectiveState::Disabled
+            {
+                return Ok(inspection);
+            }
+            Some(inspection)
+        } else {
+            None
+        };
+
+        let fresh = timeout(Duration::from_secs(4), async {
+            let mut probe_ssh = self.open_probe_session(target, secret).await?;
+            let result = probe_ssh
+                .inspect_remote_env(self.draft.remote_port, self.stop)
+                .await;
+            let _ = probe_ssh.cleanup().await;
+            result
+        })
+        .await;
+        if let Ok(Ok(inspection)) = fresh {
+            return Ok(inspection);
+        }
+        match current {
+            Some(inspection) => Ok(inspection),
+            None => ssh.inspect_remote_env(self.draft.remote_port, self.stop).await,
+        }
+    }
+
+    fn update_remote_env_status(&self, synced: bool, inspection: Option<&RemoteEnvInspection>) {
+        let status = match inspection {
+            Some(inspection) => RemoteEnvSyncStatus {
+                synced,
+                permit_user_environment: inspection.permit_user_environment,
+                use_pam: inspection.use_pam,
+                effective_in_session: inspection.effective_for_port,
+                can_configure_sshd: inspection.can_configure_sshd,
+            },
+            None => RemoteEnvSyncStatus {
+                synced,
+                permit_user_environment: SshdDirectiveState::Unknown,
+                use_pam: SshdDirectiveState::Unknown,
+                effective_in_session: false,
+                can_configure_sshd: false,
+            },
+        };
+        self.service
+            .tunnels
+            .set_remote_env_status(self.context, status);
+    }
+
+    async fn run_post_connect_hooks(
+        &self,
+        ssh: &mut SshSession,
+        target: SocketAddr,
+        secret: Option<&SecretString>,
+    ) {
         if self.draft.sync_remote_env && !self.stop.is_cancelled() {
             let no_proxy = self
                 .service
@@ -328,23 +455,11 @@ impl Attempt<'_> {
                 .unwrap_or_else(|_| DEFAULT_NO_PROXY.into());
             let lines = remote_env_lines(self.draft.proxy.protocol, self.draft.remote_port, &no_proxy);
             let synced = ssh.sync_remote_env(lines).await.is_ok();
-            let status = match ssh.inspect_remote_env(self.draft.remote_port, self.stop).await {
-                Ok(inspection) => RemoteEnvSyncStatus {
-                    synced,
-                    permit_user_environment: inspection.permit_user_environment,
-                    use_pam: inspection.use_pam,
-                    effective_in_session: inspection.effective_for_port,
-                },
-                Err(_) => RemoteEnvSyncStatus {
-                    synced,
-                    permit_user_environment: SshdDirectiveState::Unknown,
-                    use_pam: SshdDirectiveState::Unknown,
-                    effective_in_session: false,
-                },
-            };
-            self.service
-                .tunnels
-                .set_remote_env_status(self.context, status);
+            let inspection = self
+                .inspect_remote_env_fresh(ssh, target, secret, false)
+                .await
+                .ok();
+            self.update_remote_env_status(synced, inspection.as_ref());
         }
 
         if self.draft.auto_setup_ssh_key
@@ -367,6 +482,7 @@ impl Attempt<'_> {
         &self,
         ssh: &SshSession,
         address: SocketAddr,
+        secret: Option<&SecretString>,
         probes: &mut mpsc::Receiver<ProbeRequest>,
         remote_ops: &mut mpsc::Receiver<RemoteSessionOp>,
     ) {
@@ -392,7 +508,30 @@ impl Attempt<'_> {
                 Some(op) = remote_ops.recv() => {
                     match op {
                         RemoteSessionOp::InspectRemoteEnv { reply } => {
-                            let _ = reply.send(ssh.inspect_remote_env(self.draft.remote_port, self.stop).await);
+                            let res = self.inspect_remote_env_fresh(ssh, address, secret, false).await;
+                            if self.draft.sync_remote_env
+                                && let Ok(inspection) = &res
+                            {
+                                self.update_remote_env_status(
+                                    inspection.env_file_managed,
+                                    Some(inspection),
+                                );
+                            }
+                            let _ = reply.send(res);
+                        }
+                        RemoteSessionOp::EnablePermitUserEnvironment { reply } => {
+                            let res = async {
+                                ssh.enable_permit_user_environment(self.stop).await?;
+                                self.inspect_remote_env_fresh(ssh, address, secret, true).await
+                            }
+                            .await;
+                            if let Ok(inspection) = &res {
+                                self.update_remote_env_status(
+                                    inspection.env_file_managed,
+                                    Some(inspection),
+                                );
+                            }
+                            let _ = reply.send(res);
                         }
                         RemoteSessionOp::InstallAuthorizedKey { public_key, reply } => {
                             let _ = reply.send(ssh.install_authorized_key(&public_key, self.stop).await);

@@ -27,6 +27,9 @@ pub(crate) enum RemoteSessionOp {
     InspectRemoteEnv {
         reply: oneshot::Sender<AppResult<RemoteEnvInspection>>,
     },
+    EnablePermitUserEnvironment {
+        reply: oneshot::Sender<AppResult<RemoteEnvInspection>>,
+    },
     InstallAuthorizedKey {
         public_key: String,
         reply: oneshot::Sender<AppResult<bool>>,

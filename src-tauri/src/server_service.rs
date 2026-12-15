@@ -207,6 +207,33 @@ impl ServerService {
         }
     }
 
+    pub async fn enable_permit_user_environment(
+        &self,
+        id: ServerId,
+        operation: OperationId,
+    ) -> AppResult<RemoteEnvInspection> {
+        self.ensure_running()?;
+        let (active, _) = self
+            .tunnels
+            .connected(id)
+            .filter(|(_, context)| context.operation_id == operation)
+            .ok_or_else(stale_operation)?;
+        let (reply, rx) = oneshot::channel();
+        active
+            .remote_ops
+            .try_send(RemoteSessionOp::EnablePermitUserEnvironment { reply })
+            .map_err(|_| stale_operation())?;
+        tokio::select! {
+            biased;
+            _ = active.stop.cancelled() => Err(crate::host_keys::cancelled()),
+            res = tokio::time::timeout(Duration::from_secs(25), rx) => match res {
+                Ok(Ok(inner)) => inner,
+                Ok(Err(_)) => Err(stale_operation()),
+                Err(_) => Err(AppError::new(ErrorCode::SshTimeout, "Enabling PermitUserEnvironment timed out")),
+            }
+        }
+    }
+
     pub async fn setup_ssh_key(
         self: &Arc<Self>,
         id: ServerId,

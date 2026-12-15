@@ -473,6 +473,30 @@ impl SshSession {
         })
     }
 
+    pub(crate) async fn enable_permit_user_environment(
+        &self,
+        stop: &CancellationToken,
+    ) -> AppResult<()> {
+        let output = run_probe(&self.handle, RemoteProbe::EnablePermitUserEnvironment, stop)
+            .await
+            .map_err(remote_exec_error)?;
+        match output.exit {
+            Some(0) => Ok(()),
+            Some(13) => Err(AppError::new(
+                ErrorCode::ListenerExecUnavailable,
+                "Root or passwordless sudo privileges are required to update /etc/ssh/sshd_config",
+            )),
+            Some(5) => Err(AppError::new(
+                ErrorCode::ListenerOutputInvalid,
+                "sshd -t rejected the updated sshd_config; restored backup",
+            )),
+            _ => Err(AppError::new(
+                ErrorCode::ListenerExecUnavailable,
+                "Could not enable PermitUserEnvironment or reload sshd",
+            )),
+        }
+    }
+
     pub(crate) async fn install_authorized_key(
         &self,
         public_key: &str,

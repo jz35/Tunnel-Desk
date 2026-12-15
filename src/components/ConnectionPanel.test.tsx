@@ -62,9 +62,10 @@ it('shows configured jump host details in the route and session panels', () => {
   expect(screen.getByText('jump@bastion.corp:2222')).toBeTruthy()
 })
 
-it('shows remote env warning with quick fix action and one-click SSH key setup when connected', () => {
+it('shows remote env warning with one-click enable, quick fix action, and SSH key setup when connected', () => {
   const action = vi.fn()
   const openIde = vi.fn()
+  const enablePermitEnv = vi.fn()
   const setupKey = vi.fn()
   render(<ConnectionPanel
     server={{ ...server, syncRemoteEnv: true }}
@@ -78,6 +79,7 @@ it('shows remote env warning with quick fix action and one-click SSH key setup w
         permitUserEnvironment: 'disabled',
         usePam: 'disabled',
         effectiveInSession: false,
+        canConfigureSshd: true,
       },
       keySetupStatus: {
         keyPath: '/home/u/.ssh/id_ed25519',
@@ -90,12 +92,36 @@ it('shows remote env warning with quick fix action and one-click SSH key setup w
         remoteForwardConflict: true,
       },
     }}
-    busy={false} connect={action} disconnect={action} edit={action} remove={action} forget={action} local={action} diagnose={action} commands={action} openIdeCommands={openIde} setupKey={setupKey} />)
+    busy={false} connect={action} disconnect={action} edit={action} remove={action} forget={action} local={action} diagnose={action} commands={action} openIdeCommands={openIde} enablePermitEnv={enablePermitEnv} setupKey={setupKey} />)
   expect(screen.getByText(/PermitUserEnvironment yes/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '一键开启 PermitUserEnvironment' }))
+  expect(enablePermitEnv).toHaveBeenCalledOnce()
   fireEvent.click(screen.getByRole('button', { name: '查看修复命令' }))
   expect(openIde).toHaveBeenCalledOnce()
   expect(screen.getByText(/ssh fyp-server01/)).toBeTruthy()
   expect(screen.getByText(/RemoteForward/)).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: '配置免密私钥 & SSH Config' }))
   expect(setupKey).toHaveBeenCalledOnce()
+})
+
+it('warns when permitUserEnvironment is unknown and proxy is not active in session', () => {
+  const action = vi.fn()
+  render(<ConnectionPanel
+    server={{ ...server, syncRemoteEnv: true }}
+    snapshot={{
+      ...idle,
+      state: 'connected',
+      operationId: 'op',
+      health: 'healthy',
+      remoteEnvStatus: {
+        synced: true,
+        permitUserEnvironment: 'unknown',
+        usePam: 'unknown',
+        effectiveInSession: false,
+        canConfigureSshd: false,
+      },
+    }}
+    busy={false} connect={action} disconnect={action} edit={action} remove={action} forget={action} local={action} diagnose={action} commands={action} setupKey={action} />)
+  expect(screen.getByRole('alert').textContent).toContain('无法确认远端 sshd 是否启用 PermitUserEnvironment')
+  expect(screen.queryByRole('button', { name: '一键开启 PermitUserEnvironment' })).toBeNull()
 })
