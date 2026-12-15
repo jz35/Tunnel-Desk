@@ -5,16 +5,18 @@ All notable changes to **TunnelDesk** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.2] - 2026-12-15
 
 ### Added
-- **Remote IDE / Non-Interactive SSH Proxy Sync & Diagnostics**:
+- **Remote IDE / Non-Interactive SSH Proxy Sync & One-Click `PermitUserEnvironment` Setup**:
   - Added per-server `syncRemoteEnv` option (SQLite `v6`) to write a managed proxy block to remote `~/.ssh/environment` on connect and automatically clean it up on disconnect/exit.
-  - Added `inspect_remote_env` diagnostics for `~/.ssh/environment`, `sshd` `PermitUserEnvironment` / `UsePAM`, and live non-interactive SSH proxy visibility, plus a **Remote IDE** tab in Proxy Commands with copyable `~/.ssh/environment` and safe `sshd_config` update snippets.
+  - Added `inspect_remote_env` diagnostics for `~/.ssh/environment`, `sshd` `PermitUserEnvironment` / `UsePAM`, privilege detection (`canConfigureSshd`), and fresh-session proxy verification (opening a short-lived SSH check so newly written/reloaded settings are verified accurately).
+  - Added one-click **Enable `PermitUserEnvironment`** (`enable_permit_user_environment`) with `/etc/ssh/sshd_config.bak.tunneldesk` backup, `sshd -t` validation (auto-rollback on error), and container-safe reload (`systemctl` / `service` / `launchctl` / pidfile `kill -HUP` / `pkill -HUP -x sshd`), plus prominent warning banners and Remote IDE window reload reminders.
+  - Added a **Remote IDE** tab in Proxy Commands with copyable `~/.ssh/environment` snippets and a root/container-safe `sshd_config` command (auto-detecting `id -u` instead of hardcoding `sudo`).
 - **Automated & One-Click Passwordless SSH Setup**:
   - Added `ssh_keys` local Ed25519 keypair provisioning (reusing existing keys without overwriting encrypted keys), idempotent remote `~/.ssh/authorized_keys` installation, and atomic `~/.ssh/config` upsert with `.bak.tunneldesk` backup and `RemoteForward` port-conflict detection.
   - Supports both automatic post-login setup (`autoSetupSshKey`) and on-demand one-click setup while connected, promoting password profiles to private-key auth automatically.
-- **Minimal Linux Server Fallbacks**:
+- **Minimal Linux Server & Container Fallbacks**:
   - Added `/proc/net/tcp` (+ `/proc/net/tcp6`) fallback for remote listener verification when `ss` and `netstat` are unavailable, and a zero-dependency `python3` stdlib fallback for remote HTTPS proxy checks when `curl` is missing.
 - **Cross-Platform Hardening (Windows / macOS / Linux)**:
   - Handled macOS Dock reopen when closed to tray, atomic `0o600` permissions for Unix SSH keys/configs, cross-platform `~` key path expansion, portable POSIX `sshd_config` command generation, and explicit platform bundle targets in `.github/workflows/release.yml`.

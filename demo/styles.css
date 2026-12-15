@@ -675,3 +675,38 @@ dialog::backdrop { background: rgba(2, 6, 23, 0.72); backdrop-filter: blur(4px);
   .fields { grid-template-columns: 1fr; }
   .workspace-main { padding: 16px; }
 }
+
+/* v0.2.2 Remote IDE banner & session action row */
+.remote-env-banner {
+  margin-top: 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.remote-env-banner.is-ok {
+  background: rgba(16, 185, 129, 0.1);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  color: #6ee7b7;
+}
+.remote-env-banner.is-warn {
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.38);
+  color: #fde68a;
+}
+.remote-env-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.session-btn-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}

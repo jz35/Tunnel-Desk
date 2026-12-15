@@ -1,5 +1,5 @@
 cask "tunneldesk" do
-  version "0.2.1"
+  version "0.2.2"
   sha256 :no_check # Replace with the universal DMG SHA-256 from SHA256SUMS.txt on release
 
   url "https://github.com/jz35/Tunnel-Desk/releases/download/v#{version}/TunnelDesk_#{version}_universal.dmg"

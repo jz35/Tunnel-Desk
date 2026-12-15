@@ -5,10 +5,10 @@ const i18n = {
     navDemo: '交互演示',
     navFeatures: '核心特性',
     navDownload: '下载安装',
-    navCta: '下载 v0.2.1',
-    heroBadge: 'v0.2.1 正式发布 · Windows / macOS / Linux 三端原生桌面应用',
+    navCta: '下载 v0.2.2',
+    heroBadge: 'v0.2.2 正式发布 · Windows / macOS / Linux 三端原生桌面应用',
     heroTitle: '让远端服务器安全共享本机代理',
-    heroSub: '基于纯 Rust (russh) 与 Tauri 2 构建的 SSH 反向隧道桌面工作台。支持 ProxyJump 跳板机、系统 ssh-agent、~/.ssh/config 一键导入、实时流量监控与多 Shell 代理模板。',
+    heroSub: '基于 Rust (russh) 与 Tauri 2 构建的 SSH 反向隧道桌面工作台。支持 Remote IDE 代理自动同步、一键开启 PermitUserEnvironment、免密私钥配置、ProxyJump 跳板机与精简容器自动回退。',
     heroDownload: '获取三端安装包',
     heroTry: '在线交互体验',
     pillLoopback: '仅监听 127.0.0.1 回环 · 拒绝公网暴露',
@@ -44,20 +44,22 @@ const i18n = {
     jumpHostLabel: '跳板机',
     durationLabel: '连接时长',
     autoReconnectLabel: '自动重连',
+    syncRemoteEnvLabel: '同步 ~/.ssh/environment',
+    setupKeyBtn: '配置免密私钥 & SSH Config',
     testLocalProxy: '测试本机代理',
     activityTitle: '最近活动',
     clearLogs: '清空显示',
-    featuresHeading: '为远程 Linux 与 GPU 集群开发者打造的完整工作流',
-    f1Title: 'ProxyJump 跳板机多跳',
-    f1Desc: '基于 russh direct-tcpip 通道穿透内网堡垒机，跳板机与目标机各自独立 TOFU 校验，断连自动完整回收句柄。',
-    f2Title: '系统 ssh-agent 免密认证',
-    f2Desc: '原生支持 macOS / Linux 的 SSH_AUTH_SOCK 与 Windows OpenSSH Agent 命名管道，无需重复输入私钥口令。',
-    f3Title: '~/.ssh/config 一键导入',
-    f3Desc: '自动解析 Host、HostName、Port、User、IdentityFile、ProxyJump 与递归 Include，勾选批量导入并自动分配远端端口。',
-    f4Title: '实时流量速率与折线图',
-    f4Desc: '原子计数器零窥探统计上/下行吞吐与活跃通道数，每秒聚合推送并绘制实时吞吐趋势折线图。',
+    featuresHeading: '为远程 Linux、GPU 容器与 Remote IDE 打造的工作台',
+    f1Title: 'Remote IDE 代理同步 & 一键修复',
+    f1Desc: '连接时自动写入 ~/.ssh/environment、断开自动清理；支持一键开启 PermitUserEnvironment 并用独立新会话验证生效，适配 Antigravity 与 VS Code Remote。',
+    f2Title: '一键免密私钥 & ~/.ssh/config',
+    f2Desc: '自动生成/复用 Ed25519 密钥、写入远端 authorized_keys 并原子更新本机 ~/.ssh/config，同时支持系统 ssh-agent 与批量导入。',
+    f3Title: 'ProxyJump 跳板机多跳',
+    f3Desc: '基于 russh direct-tcpip 通道穿透高校集群与内网堡垒机，跳板机与目标机各自独立 TOFU 校验，断连自动完整回收句柄。',
+    f4Title: '精简容器兜底 & 实时流量',
+    f4Desc: '无 ss/netstat 自动切 /proc/net/tcp，无 curl 自动切 python3 标准库；内置 1s 实时吞吐折线图与零内容窥探计数。',
     f5Title: '本机代理探测 + 多工具模板',
-    f5Desc: '一键探测 Clash / Mihomo / v2rayN / Surge 回环端口；内置 Bash/Zsh、Fish、Git、pip、Docker、HuggingFace 命令与自定义 NO_PROXY。',
+    f5Desc: '一键探测 Clash / Mihomo / v2rayN / Surge 回环端口；内置 Bash/Zsh、Fish、Git、pip、Docker、HuggingFace 与 Remote IDE 模板。',
     f6Title: '三端原生与零信任安全',
     f6Desc: '支持 Windows、macOS Universal 与 Linux，原生对接三大系统凭据库，远端强制 127.0.0.1 绑定并检测 GatewayPorts 越权。',
     downloadHeading: '下载 TunnelDesk 桌面客户端',
@@ -103,10 +105,10 @@ const i18n = {
     navDemo: 'Live Demo',
     navFeatures: 'Features',
     navDownload: 'Download',
-    navCta: 'Download v0.2.1',
-    heroBadge: 'v0.2.1 Released · Native Desktop App for Windows, macOS & Linux',
+    navCta: 'Download v0.2.2',
+    heroBadge: 'v0.2.2 Released · Native Desktop App for Windows, macOS & Linux',
     heroTitle: 'Share Your Local Proxy Over Secure SSH Tunnels',
-    heroSub: 'Pure-Rust (russh) + Tauri 2 desktop workbench for remote Linux and GPU clusters. Features ProxyJump bastions, system ssh-agent, ~/.ssh/config import, live traffic sparklines, and multi-shell proxy templates.',
+    heroSub: 'Rust (russh) + Tauri 2 desktop workbench for remote Linux, GPU containers, and Remote IDEs. Features ~/.ssh/environment sync, one-click PermitUserEnvironment setup, passwordless SSH key provisioning, ProxyJump, and minimal-container fallbacks.',
     heroDownload: 'Download Installers',
     heroTry: 'Try Interactive Demo',
     pillLoopback: '127.0.0.1 Loopback-Only · Never Public',
@@ -142,20 +144,22 @@ const i18n = {
     jumpHostLabel: 'Jump Host',
     durationLabel: 'Uptime',
     autoReconnectLabel: 'Auto-Reconnect',
+    syncRemoteEnvLabel: 'Sync ~/.ssh/environment',
+    setupKeyBtn: 'Setup SSH Key & ~/.ssh/config',
     testLocalProxy: 'Test Local Proxy',
     activityTitle: 'Recent Activity',
     clearLogs: 'Clear',
-    featuresHeading: 'Built for Remote Linux & GPU Cluster Workflows',
-    f1Title: 'ProxyJump Bastion Support',
-    f1Desc: 'Tunnel through corporate or lab bastions via russh direct-tcpip with independent TOFU host-key verification and full teardown cleanup.',
-    f2Title: 'System ssh-agent Auth',
-    f2Desc: 'Passwordless login via SSH_AUTH_SOCK on macOS/Linux and Windows OpenSSH Agent named pipe without re-typing key passphrases.',
-    f3Title: 'One-Click ~/.ssh/config Import',
-    f3Desc: 'Safely parses Host, HostName, Port, User, IdentityFile, ProxyJump, and recursive Include directives with batch port assignment.',
-    f4Title: 'Live Traffic & Sparkline',
-    f4Desc: 'Atomic byte counters track upload/download rates and active channels every second without inspecting payload data.',
+    featuresHeading: 'Built for Remote Linux, GPU Containers & Remote IDEs',
+    f1Title: 'Remote IDE Sync & One-Click Fix',
+    f1Desc: 'Writes a managed proxy block to ~/.ssh/environment on connect and cleans it on disconnect; enables PermitUserEnvironment and verifies it in a fresh SSH session.',
+    f2Title: 'One-Click SSH Key & ~/.ssh/config',
+    f2Desc: 'Creates or reuses an Ed25519 key, installs it to authorized_keys, and atomically updates ~/.ssh/config — alongside system ssh-agent and batch import.',
+    f3Title: 'ProxyJump Bastion Support',
+    f3Desc: 'Tunnel through lab or corporate bastions via russh direct-tcpip with independent TOFU host-key verification and full teardown cleanup.',
+    f4Title: 'Minimal-Host Fallbacks & Live Traffic',
+    f4Desc: 'Falls back to /proc/net/tcp when ss/netstat are missing and python3 stdlib when curl is absent, paired with a 1s zero-inspection throughput sparkline.',
     f5Title: 'Auto-Detect & Multi-Shell Templates',
-    f5Desc: 'Detects Clash/Mihomo, v2rayN, and Surge loopback ports; generates Bash/Zsh, Fish, Git, pip, Docker, and HuggingFace snippets with custom NO_PROXY.',
+    f5Desc: 'Detects Clash/Mihomo, v2rayN, and Surge loopback ports; generates Bash/Zsh, Fish, Git, pip, Docker, HuggingFace, and Remote IDE snippets.',
     f6Title: 'Cross-Platform & Zero-Trust Safety',
     f6Desc: 'Native Windows, macOS Universal, and Linux builds with OS keychain storage, loopback-only binding, and GatewayPorts checks.',
     downloadHeading: 'Download TunnelDesk Desktop',
@@ -209,6 +213,7 @@ const servers = [
     id: 1, name: 'GPU 集群 · A100', host: '10.20.30.40', user: 'researcher', port: 22,
     auth: 'agent', jump: 'ops@bastion.lab.edu:2222', state: 'connected',
     proxy: '127.0.0.1', local: 7897, remote: 17892, protocol: 'http', reconnect: true,
+    syncRemoteEnv: true, permitUserEnv: 'enabled', canConfigureSshd: true,
     started: Date.now() - 4820000, bytesDown: 184_520_000, bytesUp: 14_230_000,
     rateDown: 1_420_000, rateUp: 185_000, channels: 4,
     history: [
@@ -218,16 +223,22 @@ const servers = [
     logs: [],
   },
   {
-    id: 2, name: '上海开发服务器', host: '192.0.2.10', user: 'ubuntu', port: 22,
-    auth: 'key', jump: null, state: 'offline',
+    id: 2, name: '实验室 GPU 容器', host: '10.1.3.100', user: 'root', port: 25753,
+    auth: 'key', jump: null, state: 'connected',
     proxy: '127.0.0.1', local: 7897, remote: 17893, protocol: 'http', reconnect: true,
-    started: 0, bytesDown: 0, bytesUp: 0, rateDown: 0, rateUp: 0, channels: 0,
-    history: [], logs: [],
+    syncRemoteEnv: true, permitUserEnv: 'disabled', canConfigureSshd: true,
+    started: Date.now() - 320000, bytesDown: 12_840_000, bytesUp: 1_920_000,
+    rateDown: 280_000, rateUp: 42_000, channels: 2,
+    history: [
+      { down: 140000, up: 24000 }, { down: 220000, up: 36000 }, { down: 280000, up: 42000 },
+    ],
+    logs: [],
   },
   {
     id: 3, name: '内网推理节点', host: '172.16.8.19', user: 'mlops', port: 2222,
     auth: 'agent', jump: 'jump@gw.internal:22', state: 'offline',
     proxy: '127.0.0.1', local: 10808, remote: 17894, protocol: 'socks5', reconnect: false,
+    syncRemoteEnv: false, permitUserEnv: 'disabled', canConfigureSshd: false,
     started: 0, bytesDown: 0, bytesUp: 0, rateDown: 0, rateUp: 0, channels: 0,
     history: [], logs: [],
   },
@@ -338,6 +349,33 @@ function render() {
   $('#auth-label').textContent = s.auth === 'agent' ? t().authAgent : s.auth === 'key' ? t().authKey : t().authPass;
   $('#jump-detail').textContent = s.jump ?? t().direct;
   $('#reconnect').checked = s.reconnect;
+  $('#sync-remote-env').checked = Boolean(s.syncRemoteEnv);
+  $('#setup-key').disabled = !connected;
+  const banner = $('#remote-env-banner');
+  if (connected && s.syncRemoteEnv) {
+    banner.hidden = false;
+    if (s.permitUserEnv === 'enabled') {
+      banner.className = 'remote-env-banner is-ok';
+      banner.innerHTML = `<span>✓ ${locale === 'zh-CN'
+        ? '已验证新 SSH 非交互式会话自动加载 ~/.ssh/environment（Antigravity / VS Code Remote 就绪）'
+        : 'Verified ~/.ssh/environment active in fresh non-interactive SSH sessions (Antigravity / VS Code Remote ready)'}</span>`;
+    } else {
+      banner.className = 'remote-env-banner is-warn';
+      banner.innerHTML = `
+        <span>${locale === 'zh-CN'
+          ? '远端 sshd 未启用 PermitUserEnvironment yes，Antigravity / VS Code Remote 等非交互式会话暂未加载代理。'
+          : 'Remote sshd has PermitUserEnvironment disabled, so Remote IDEs (Antigravity, VS Code Remote) did not load proxy env.'}</span>
+        <div class="remote-env-actions">
+          ${s.canConfigureSshd ? `<button type="button" class="btn btn-accent btn-sm" id="banner-enable-permit">${locale === 'zh-CN' ? '一键开启 PermitUserEnvironment' : 'Enable PermitUserEnvironment'}</button>` : ''}
+          <button type="button" class="btn btn-surface btn-sm" id="banner-view-fix">${locale === 'zh-CN' ? '查看修复命令' : 'View Fix Command'}</button>
+        </div>`;
+      const enableBtn = $('#banner-enable-permit');
+      if (enableBtn) enableBtn.onclick = () => enablePermitEnv(s);
+      $('#banner-view-fix').onclick = () => openProxyModal('ide');
+    }
+  } else {
+    banner.hidden = true;
+  }
   $('#connect').className = `btn ${connected ? 'btn-danger' : 'btn-accent'}`;
   $('#connect').textContent = connected ? t().btnDisconnect : busy ? t().btnConnecting : t().btnConnect;
   $('#connect').disabled = busy;
@@ -372,6 +410,17 @@ function openInfo(title, html) {
   $('#info-dialog').showModal();
 }
 
+function enablePermitEnv(s) {
+  s.permitUserEnv = 'enabled';
+  log(s, locale === 'zh-CN'
+    ? '已备份 sshd_config、开启 PermitUserEnvironment yes 并重载 sshd；新 SSH 会话代理校验通过（模拟）'
+    : 'Backed up sshd_config, enabled PermitUserEnvironment yes, reloaded sshd, and verified in a fresh SSH session (simulated)');
+  render();
+  toast(locale === 'zh-CN'
+    ? 'PermitUserEnvironment 已开启，请重载 Antigravity / VS Code Remote 远端窗口'
+    : 'PermitUserEnvironment enabled — reload your Remote IDE window to apply');
+}
+
 function snippets(s) {
   const scheme = s.protocol === 'socks5' ? 'socks5h' : 'http';
   const url = `${scheme}://127.0.0.1:${s.remote}`;
@@ -380,6 +429,7 @@ function snippets(s) {
     fish: `set -gx http_proxy "${url}"\nset -gx https_proxy "${url}"\nset -gx all_proxy "${url}"\nset -gx no_proxy "${noProxy}"`,
     tools: `# Git (one-off)\ngit -c http.proxy="${url}" clone https://github.com/jz35/Tunnel-Desk.git\n\n# pip / uv\npip install --proxy "${url}" torch\n\n# HuggingFace\nHTTPS_PROXY="${url}" huggingface-cli download meta-llama/Llama-3.2-1B`,
     docker: `# Docker build\ndocker build --network=host --build-arg HTTP_PROXY="${url}" --build-arg HTTPS_PROXY="${url}" --build-arg NO_PROXY="${noProxy}" .`,
+    ide: `# 1. ~/.ssh/environment (managed automatically when syncRemoteEnv is on)\nhttp_proxy=${url}\nhttps_proxy=${url}\nHTTP_PROXY=${url}\nHTTPS_PROXY=${url}\nno_proxy=${noProxy}\n\n# 2. Container-safe sshd PermitUserEnvironment (auto root/sudo + pidfile/pkill reload)\nS=""; [ "$(id -u)" -ne 0 ] && S="sudo"; \\\n$S sshd -t && ($S systemctl reload sshd 2>/dev/null || $S kill -HUP "$(cat /run/sshd.pid 2>/dev/null)" || $S pkill -HUP -x sshd)`,
   };
 }
 
@@ -446,21 +496,22 @@ $('#detect-proxy').onclick = () => {
   });
 };
 
-$('#copy').onclick = () => {
+function openProxyModal(initialTab = 'bash') {
   if (!readConfig()) return;
   const s = current();
   const map = snippets(s);
   openInfo(t().proxyCommands, `
     <div class="tpl-tabs">
-      <button type="button" class="active" data-tab="bash">Bash / Zsh</button>
-      <button type="button" data-tab="fish">Fish</button>
-      <button type="button" data-tab="tools">Git / pip / HF</button>
-      <button type="button" data-tab="docker">Docker</button>
+      <button type="button" class="${initialTab === 'bash' ? 'active' : ''}" data-tab="bash">Bash / Zsh</button>
+      <button type="button" class="${initialTab === 'fish' ? 'active' : ''}" data-tab="fish">Fish</button>
+      <button type="button" class="${initialTab === 'tools' ? 'active' : ''}" data-tab="tools">Git / pip / HF</button>
+      <button type="button" class="${initialTab === 'docker' ? 'active' : ''}" data-tab="docker">Docker</button>
+      <button type="button" class="${initialTab === 'ide' ? 'active' : ''}" data-tab="ide">Remote IDE</button>
     </div>
-    <pre id="tpl-code">${esc(map.bash)}</pre>
+    <pre id="tpl-code">${esc(map[initialTab])}</pre>
     <button type="button" class="btn btn-surface btn-sm" id="copy-tpl">${esc(t().copyBtn)}</button>
   `);
-  let activeTab = 'bash';
+  let activeTab = initialTab;
   $('#info-body').querySelectorAll('[data-tab]').forEach(btn => {
     btn.onclick = () => {
       activeTab = btn.dataset.tab;
@@ -471,17 +522,41 @@ $('#copy').onclick = () => {
   $('#copy-tpl').onclick = async () => {
     try { await navigator.clipboard.writeText(map[activeTab]); toast(t().copied); } catch { toast(t().copied); }
   };
-};
+}
+$('#copy').onclick = () => openProxyModal('bash');
 
 $('#diagnose').onclick = () => {
   const s = current();
+  const permitOk = s.permitUserEnv === 'enabled';
+  const proxyUrl = `${s.protocol === 'socks5' ? 'socks5h' : 'http'}://127.0.0.1:${s.remote}`;
   openInfo(t().diagnose, `
     <div class="check-row">✓ ${locale === 'zh-CN' ? '本机代理连通性' : 'Local Proxy Reachability'}: <span class="mono">${esc(s.proxy)}:${s.local}</span></div>
     <div class="check-row">✓ ${locale === 'zh-CN' ? 'GatewayPorts 安全检查' : 'GatewayPorts Loopback Check'}: <span class="mono">127.0.0.1:${s.remote} only</span></div>
     ${s.jump ? `<div class="check-row">✓ ProxyJump: <span class="mono">${esc(s.jump)}</span> (TOFU OK)</div>` : ''}
-    <div class="check-row">✓ HTTPS Probe (https://example.com/): <span class="mono">HTTP 200 · 142ms</span></div>
+    <div class="check-row">✓ HTTPS Probe (python3 / curl): <span class="mono">HTTP 200 · 138ms</span></div>
+    <div class="check-row">${permitOk ? '✓' : '!'} PermitUserEnvironment: <span class="mono">${permitOk ? 'yes' : 'no'}</span> · ${locale === 'zh-CN' ? '新会话代理' : 'Fresh Session Env'}: <span class="mono">${permitOk ? esc(proxyUrl) : (locale === 'zh-CN' ? '未加载' : 'missing')}</span></div>
+    ${!permitOk && s.canConfigureSshd ? `<div style="margin-top:12px"><button type="button" class="btn btn-accent btn-sm" id="diag-enable-permit">${locale === 'zh-CN' ? '一键开启并验证' : 'Enable & Verify'}</button></div>` : ''}
   `);
-  log(s, locale === 'zh-CN' ? '远端诊断通过：仅回环监听，HTTPS 目标可达（模拟）' : 'Remote diagnostics passed: loopback-only listener & HTTPS reachable (simulated)');
+  const diagBtn = $('#diag-enable-permit');
+  if (diagBtn) {
+    diagBtn.onclick = () => {
+      enablePermitEnv(s);
+      $('#info-dialog').close();
+      $('#diagnose').click();
+    };
+  }
+  log(s, locale === 'zh-CN' ? '远端诊断完成：回环监听与 HTTPS 链路正常（模拟）' : 'Remote diagnostics finished: loopback listener & HTTPS OK (simulated)');
+};
+
+$('#setup-key').onclick = () => {
+  const s = current();
+  if (s.state !== 'connected') return;
+  s.auth = 'key';
+  log(s, locale === 'zh-CN'
+    ? `免密配置完成：已写入远端 authorized_keys，本机可用 ssh ${s.host}（模拟）`
+    : `SSH key setup complete: installed authorized_keys and updated ~/.ssh/config for ${s.host} (simulated)`);
+  render();
+  toast(locale === 'zh-CN' ? 'Ed25519 私钥与 ~/.ssh/config 已配置完成（模拟）' : 'Ed25519 key & ~/.ssh/config configured (simulated)');
 };
 
 $('#test-proxy').onclick = () => {
@@ -538,6 +613,7 @@ $('#import-ssh').onclick = () => {
 };
 
 $('#reconnect').onchange = e => { current().reconnect = e.target.checked; };
+$('#sync-remote-env').onchange = e => { current().syncRemoteEnv = e.target.checked; render(); };
 $('#clear-logs').onclick = () => { current().logs = []; renderLogs(); };
 
 function setAuth(value) {
@@ -587,5 +663,6 @@ setInterval(() => {
 }, 1000);
 
 log(servers[0], '已通过跳板机 ops@bastion.lab.edu:2222 建立 SSH 反向隧道（模拟）');
-log(servers[0], '远端监听 127.0.0.1:17892 验证通过，实时流量监控运行中（模拟）');
+log(servers[0], '~/.ssh/environment 同步完成，新 SSH 会话代理校验通过（模拟）');
+log(servers[1], '远端监听 127.0.0.1:17893 就绪，检测到 sshd 未开启 PermitUserEnvironment yes（模拟）', true);
 applyLocale();
