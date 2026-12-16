@@ -24,21 +24,26 @@ function Icon({ size = 16, children, ...props }: IconProps) {
 export function BrandLogo({ size = 18 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M5 9h14m0 0-3.5-3.5M19 9l-3.5 3.5"
+      <line
+        x1="7.2"
+        y1="16.8"
+        x2="16.8"
+        y2="7.2"
         stroke="currentColor"
-        strokeWidth="2.1"
+        strokeWidth="5"
         strokeLinecap="round"
-        strokeLinejoin="round"
+        opacity="0.9"
       />
       <path
-        d="M19 15H5m0 0 3.5-3.5M5 15l3.5 3.5"
-        stroke="currentColor"
-        strokeWidth="2.1"
+        d="M10.6 10.6h2.8v2.8"
+        stroke="#0b111c"
+        strokeWidth="1.7"
         strokeLinecap="round"
         strokeLinejoin="round"
-        opacity="0.72"
+        opacity="0.9"
       />
+      <circle cx="6.7" cy="17.3" r="3.4" fill="#0b111c" stroke="currentColor" strokeWidth="2.1" />
+      <circle cx="17.3" cy="6.7" r="3.4" fill="#0b111c" stroke="currentColor" strokeWidth="2.1" />
     </svg>
   )
 }

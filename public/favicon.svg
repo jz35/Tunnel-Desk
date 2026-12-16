@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1b263b"/>
+      <stop offset="100%" stop-color="#0b111c"/>
+    </linearGradient>
+    <linearGradient id="conduit" x1="16" y1="48" x2="48" y2="16" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10b981"/>
+      <stop offset="100%" stop-color="#34d399"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#bg)" stroke="#34d399" stroke-opacity="0.22" stroke-width="1.5"/>
+  <line x1="20" y1="44" x2="44" y2="20" stroke="url(#conduit)" stroke-width="11" stroke-linecap="round"/>
+  <path d="M29 29h6v6" stroke="#0b111c" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" opacity="0.9"/>
+  <circle cx="19" cy="45" r="8.2" fill="#0b111c" stroke="url(#conduit)" stroke-width="4.5"/>
+  <circle cx="45" cy="19" r="8.2" fill="#0b111c" stroke="url(#conduit)" stroke-width="4.5"/>
+</svg>
