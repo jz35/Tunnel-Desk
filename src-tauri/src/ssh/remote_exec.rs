@@ -565,7 +565,7 @@ fn command(probe: RemoteProbe<'_>) -> String {
              tmp=\"/etc/ssh/sshd_config.tunneldesk.tmp.$$\"; \
              [ -f \"$cfg\" ] || exit 2; \
              [ -f \"$bak\" ] || $S cp \"$cfg\" \"$bak\" || exit 3; \
-             ($S awk '\''BEGIN{done=0} /^[[:space:]]*#?[[:space:]]*PermitUserEnvironment([[:space:]]|$)/ && !done {print \"PermitUserEnvironment yes\"; done=1; next} {print} END{if(!done) print \"PermitUserEnvironment yes\"}'\'' \"$cfg\" | $S tee \"$tmp\" >/dev/null && [ -s \"$tmp\" ] && $S chmod 600 \"$tmp\" && $S mv -f \"$tmp\" \"$cfg\") || { $S rm -f \"$tmp\"; exit 4; }; \
+             ($S awk '\\''BEGIN{done=0} /^[[:space:]]*#?[[:space:]]*PermitUserEnvironment([[:space:]]|$)/ && !done {print \"PermitUserEnvironment yes\"; done=1; next} {print} END{if(!done) print \"PermitUserEnvironment yes\"}'\\'' \"$cfg\" | $S tee \"$tmp\" >/dev/null && [ -s \"$tmp\" ] && $S chmod 600 \"$tmp\" && $S mv -f \"$tmp\" \"$cfg\") || { $S rm -f \"$tmp\"; exit 4; }; \
              if ! $S sshd -t >/dev/null 2>&1; then \
                $S cp \"$bak\" \"$cfg\" >/dev/null 2>&1 || true; \
                exit 5; \
@@ -1008,5 +1008,28 @@ TD_ENV_END
         assert_eq!(parsed.use_pam, SshdDirectiveState::Enabled);
         assert!(parsed.can_configure_sshd);
         assert!(parse_remote_env_inspection("truncated", 17892).is_none());
+    }
+
+    #[test]
+    fn enable_permit_user_environment_command_has_valid_shell_quoting() {
+        let cmd = command(RemoteProbe::EnablePermitUserEnvironment);
+        assert!(
+            cmd.contains("awk '\\''BEGIN{done=0}"),
+            "expected shell-escaped single quotes in awk script, got: {cmd}"
+        );
+        assert!(
+            !cmd.contains("'''"),
+            "unexpected unescaped triple single quotes in command: {cmd}"
+        );
+        #[cfg(unix)]
+        {
+            let status = std::process::Command::new("/bin/sh")
+                .arg("-n")
+                .arg("-c")
+                .arg(&cmd)
+                .status()
+                .expect("run /bin/sh -n");
+            assert!(status.success(), "outer shell syntax check failed for: {cmd}");
+        }
     }
 }

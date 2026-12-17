@@ -99,6 +99,8 @@ fn generates_fish_and_tool_templates_with_custom_no_proxy() {
     assert!(bundle.ssh_env_enable.contains("chmod 600 ~/.ssh/environment.tmp"));
     assert!(bundle.ssh_env_clear.contains("# >>> TunnelDesk managed >>>"));
     assert!(bundle.sshd_permit_env_command.contains("PermitUserEnvironment yes"));
+    assert!(bundle.sshd_permit_env_command.contains("awk '\\''BEGIN{done=0}"));
+    assert!(!bundle.sshd_permit_env_command.contains("'''"));
     assert!(bundle.sshd_permit_env_command.contains("sshd -t"));
 
     let env_lines = remote_env_lines(ProxyProtocol::Socks5, 17893, "localhost,127.0.0.1,::1");

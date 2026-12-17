@@ -740,6 +740,10 @@ export const messages: Record<Locale, Messages> = {
       diagnosticBusy: '已有诊断正在运行。',
       cleanupIncomplete: '尚未确认连接清理。请稍后重试。',
       validation: '输入不符合要求，请检查地址、端口或凭据长度。',
+      listenerExecUnavailable: '远端 SSH 命令执行失败，请检查权限或稍后重试。',
+      listenerOutputInvalid: '远端命令返回了异常输出，已自动回滚变更。',
+      listenerCheckTimedOut: '远端命令执行超时，请稍后重试。',
+      sshTimeout: '远端 SSH 操作超时，请检查连接状态后重试。',
     },
     errorFallback: '操作失败，请重试。',
     cleanup: {
@@ -1147,6 +1151,10 @@ export const messages: Record<Locale, Messages> = {
       diagnosticBusy: 'A diagnostic check is already running.',
       cleanupIncomplete: 'Tunnel cleanup is not yet confirmed. Please retry shortly.',
       validation: 'Invalid input. Check host, ports, or credential length.',
+      listenerExecUnavailable: 'Remote SSH command execution failed. Check permissions and try again.',
+      listenerOutputInvalid: 'Remote command returned unexpected output; changes were rolled back.',
+      listenerCheckTimedOut: 'Remote command timed out. Please try again.',
+      sshTimeout: 'Remote SSH operation timed out. Check the connection and try again.',
     },
     errorFallback: 'Operation failed. Please try again.',
     cleanup: {
