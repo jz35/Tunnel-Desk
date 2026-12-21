@@ -53,6 +53,7 @@ export type SshKeySetupReport = {
   sshConfigPath: string
   sshConfigAlias: string
   sshConfigUpdated: boolean
+  knownHostsUpdated?: boolean
   switchedToPrivateKey: boolean
   remoteForwardConflict: boolean
 }

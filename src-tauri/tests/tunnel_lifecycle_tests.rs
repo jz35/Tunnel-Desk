@@ -913,7 +913,7 @@ async fn setup_ssh_key_in_dir_installs_key_updates_config_and_promotes_server() 
         .confirm_host_key(
             pending.context,
             pending.request_id,
-            HostKeyDecision::AcceptOnce,
+            HostKeyDecision::AcceptAndRemember,
         )
         .unwrap();
     next(&mut events, ConnectionState::Connected).await;
@@ -927,13 +927,16 @@ async fn setup_ssh_key_in_dir_installs_key_updates_config_and_promotes_server() 
     assert!(report.created_new_key);
     assert!(report.remote_key_added);
     assert!(report.ssh_config_updated);
+    assert!(report.known_hosts_updated);
     assert!(report.switched_to_private_key);
     assert_eq!(report.ssh_config_alias, "Lab-GPU");
 
     let pub_key = std::fs::read_to_string(temp_ssh.path().join("id_ed25519.pub")).unwrap();
     let ssh_cfg = std::fs::read_to_string(temp_ssh.path().join("config")).unwrap();
+    let known_hosts = std::fs::read_to_string(temp_ssh.path().join("known_hosts")).unwrap();
     assert!(ssh_cfg.contains("Host Lab-GPU"));
     assert!(ssh_cfg.contains("IdentityFile "));
+    assert!(known_hosts.contains(&format!("[127.0.0.1]:{} ", ssh_addr.port())));
 
     let commands = exec_log.lock().unwrap().clone();
     assert!(commands.iter().any(|cmd| {
