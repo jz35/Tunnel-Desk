@@ -19,14 +19,17 @@ use crate::{
     },
     error::{AppError, AppResult, ErrorCode},
     events::{ConnectionEvent, ConnectionSnapshot, DisconnectReport, OperationId, TrafficSnapshot},
-    host_keys::{HostKeyContext, HostKeyDecision, HostKeyService},
+    host_keys::{Endpoint, HostKeyContext, HostKeyDecision, HostKeyService},
     models::{
         AppSettings, AuthMethod, CredentialUpdate, MutationResult, Revision, SaveServerInput,
         SecretString, ServerDraft, ServerId, ServerView, identity_changed,
     },
     ssh::RemoteEnvInspection,
     ssh_config::{SshConfigUpsert, upsert_ssh_config_entry},
-    ssh_keys::{LocalSshKey, SshKeySetupReport, default_ssh_dir, ensure_local_ed25519_key},
+    ssh_keys::{
+        LocalSshKey, SshKeySetupReport, default_ssh_dir, ensure_local_ed25519_key,
+        upsert_known_host,
+    },
     storage::Storage,
     tunnel::{RemoteSessionOp, TunnelManager, supervisor},
 };
@@ -329,6 +332,48 @@ impl ServerService {
         .await
         .map_err(|_| AppError::new(ErrorCode::Storage, "Failed to update local SSH config"))??;
 
+        let mut trusted_keys = Vec::new();
+        let target_endpoint = Endpoint {
+            host: draft.host.clone(),
+            port: draft.ssh_port,
+        };
+        if let Some(trusted) = self.storage.find_host_key(target_endpoint.clone()).await? {
+            trusted_keys.push((target_endpoint, trusted));
+        }
+        if let Some(jump) = &draft.jump_host {
+            let jump_endpoint = Endpoint {
+                host: jump.host.clone(),
+                port: jump.ssh_port,
+            };
+            if let Some(trusted) = self.storage.find_host_key(jump_endpoint.clone()).await? {
+                trusted_keys.push((jump_endpoint, trusted));
+            }
+        }
+        let known_hosts_updated = if trusted_keys.is_empty() {
+            false
+        } else {
+            let known_hosts_path = ssh_dir.join("known_hosts");
+            tokio::task::spawn_blocking(move || {
+                let mut updated = false;
+                for (endpoint, trusted) in trusted_keys {
+                    if upsert_known_host(
+                        &known_hosts_path,
+                        &endpoint.host,
+                        endpoint.port,
+                        &trusted.algorithm,
+                        &trusted.bytes,
+                    )? {
+                        updated = true;
+                    }
+                }
+                Ok::<bool, AppError>(updated)
+            })
+            .await
+            .map_err(|_| {
+                AppError::new(ErrorCode::Storage, "Failed to update local SSH known_hosts")
+            })??
+        };
+
         let switched_to_private_key = self
             .promote_to_private_key(context.server_id, key.private_key_path.clone())
             .await?;
@@ -340,6 +385,7 @@ impl ServerService {
             ssh_config_path: config_path.to_string_lossy().into_owned(),
             ssh_config_alias: config_result.alias,
             ssh_config_updated: config_result.updated,
+            known_hosts_updated,
             switched_to_private_key,
             remote_forward_conflict: config_result.remote_forward_conflict,
         };
