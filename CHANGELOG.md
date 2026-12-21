@@ -5,6 +5,13 @@ All notable changes to **TunnelDesk** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.4] - 2026-12-21
+
+### Added
+- **Automatic `~/.ssh/known_hosts` Sync on SSH Key Setup**:
+  - Syncs trusted host keys from TunnelDesk's `trusted_host_keys` store (for both target servers and `ProxyJump` bastion hosts) into OpenSSH's `~/.ssh/known_hosts` during one-click SSH key & config setup (`setup_ssh_key`), preventing `HOSTKEY_REJECTED` errors in non-interactive Remote IDEs (Antigravity / VS Code Remote / Cursor).
+  - Handles standard port 22 and `[host]:port` entries idempotently, updates rotated host keys cleanly, and preserves sibling hosts on comma-separated `known_hosts` lines.
+
 ## [0.2.3] - 2026-12-17
 
 ### Fixed
