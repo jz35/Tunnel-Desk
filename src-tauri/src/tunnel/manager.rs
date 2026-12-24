@@ -17,6 +17,7 @@ use crate::{
     },
     host_keys::{HostKeyContext, PendingHostKey},
     models::ServerId,
+    remote_tools::RemoteToolsInspection,
     ssh::{RemoteEnvInspection, RemoteEnvSyncStatus},
     ssh_keys::SshKeySetupReport,
 };
@@ -33,6 +34,12 @@ pub(crate) enum RemoteSessionOp {
     InstallAuthorizedKey {
         public_key: String,
         reply: oneshot::Sender<AppResult<bool>>,
+    },
+    InspectRemoteTools {
+        reply: oneshot::Sender<AppResult<RemoteToolsInspection>>,
+    },
+    OpenExecChannel {
+        reply: oneshot::Sender<AppResult<russh::Channel<russh::client::Msg>>>,
     },
 }
 

@@ -960,6 +960,174 @@ input:not([type="checkbox"]):focus, select:focus {
 .import-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .import-title-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .import-meta small { color: var(--muted); font-size: 0.78rem; }
+
+/* Remote Toolkit */
+.tools-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.tools-env-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  background: var(--panel-subtle);
+  border: 1px solid var(--line);
+}
+.tools-env-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.tools-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tools-group-title {
+  font-size: 0.76rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.tools-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tool-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel-subtle);
+  padding: 9px 11px;
+}
+.tool-card.is-selected {
+  border-color: var(--green-border);
+  background: var(--panel);
+}
+.tool-card.is-disabled {
+  opacity: 0.7;
+}
+.tool-row {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 9px;
+  margin: 0;
+  cursor: pointer;
+}
+.tool-row input[type="checkbox"] {
+  margin-top: 3px;
+  accent-color: var(--green);
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+.tool-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.tool-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.tool-title-row strong {
+  font-size: 0.9rem;
+  color: var(--ink);
+}
+.tool-desc {
+  font-size: 0.8rem;
+  color: var(--muted);
+  font-weight: 400;
+  line-height: 1.45;
+}
+.tool-version {
+  font-size: 0.76rem;
+  color: var(--green);
+}
+.tool-hint {
+  font-size: 0.76rem;
+  color: var(--amber);
+  font-weight: 500;
+}
+.tool-badge {
+  font: 600 0.7rem var(--mono);
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+.tool-badge.ok {
+  background: var(--green-soft);
+  border-color: var(--green-border);
+  color: var(--green);
+}
+.tool-badge.warn {
+  background: var(--amber-soft);
+  border-color: var(--amber-border);
+  color: var(--amber);
+}
+.tool-badge.err {
+  background: var(--danger-soft);
+  border-color: var(--danger-border);
+  color: var(--danger);
+}
+.tool-preview {
+  margin-top: 6px;
+  padding-left: 24px;
+}
+.tool-preview summary {
+  cursor: pointer;
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+.tool-preview pre {
+  font-size: 0.76rem;
+  padding: 6px 8px;
+}
+.tools-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel-subtle);
+  padding: 10px 12px;
+}
+.tools-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.tool-log {
+  margin: 0;
+  max-height: 180px;
+  overflow: auto;
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 8px 10px;
+  font: 0.75rem/1.45 var(--mono);
+  color: var(--ink-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 pre {
   background: var(--panel-subtle);
   border: 1px solid var(--line);

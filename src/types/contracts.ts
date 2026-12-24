@@ -97,3 +97,25 @@ export type SshConfigEntry = {
   alias: string; host: string; sshPort: number; username: string | null
   keyPath: string | null; proxyJump: string | null; jumpSuggestion: JumpHostSuggestion | null; alreadyExists: boolean
 }
+export type ToolId = 'git' | 'tmux' | 'node' | 'codex' | 'uv' | 'miniconda'
+export type ToolCategory = 'essentials' | 'ai' | 'ml'
+export type PackageManager = 'apt' | 'dnf' | 'yum' | 'apk' | 'brew' | 'unknown'
+export type RemoteSystemInfo = {
+  os: string; arch: string; packageManager: PackageManager
+  isRoot: boolean; hasPasswordlessSudo: boolean; shell: string
+}
+export type ToolStatus = {
+  id: ToolId; category: ToolCategory; installed: boolean; version: string | null; path: string | null
+  requires: ToolId[]; requiresPrivilege: boolean; touchesShellRc: boolean
+  canInstall: boolean; blockedReason: string | null; previewCommand: string
+}
+export type RemoteToolsInspection = {
+  system: RemoteSystemInfo; proxyUrl: string; tools: ToolStatus[]
+}
+export type ToolInstallPhase = 'queued' | 'running' | 'finished' | 'cancelled'
+export type ToolStepState = 'pending' | 'running' | 'succeeded' | 'failed' | 'skipped' | 'cancelled'
+export type ToolInstallStep = { id: ToolId; state: ToolStepState; exitCode: number | null; error: string | null }
+export type ToolInstallSnapshot = {
+  runId: string; serverId: string; operationId: string; attemptId: number
+  phase: ToolInstallPhase; currentTool: ToolId | null; steps: ToolInstallStep[]; logs: string[]; error: string | null
+}

@@ -7,8 +7,8 @@ import { messages } from '../i18n/messages'
 import type { Locale } from '../i18n/messages'
 import type {
   Bootstrap, Catalog, ConnectionSnapshot, CredentialUpdate, DetectedProxy, Diagnostic, DisconnectReport, HostDecision,
-  LocalResult, Mutation, PendingHostKey, ProxyCommands, ProxyConfig, PublicError, RemoteEnvInspection, Server, ServerDraft,
-  Settings, SshConfigEntry, SshKeySetupReport,
+  LocalResult, Mutation, PendingHostKey, ProxyCommands, ProxyConfig, PublicError, RemoteEnvInspection,
+  RemoteToolsInspection, Server, ServerDraft, Settings, SshConfigEntry, SshKeySetupReport, ToolId, ToolInstallSnapshot,
 } from '../types/contracts'
 
 export const desktop = {
@@ -39,6 +39,14 @@ export const desktop = {
     invoke<RemoteEnvInspection>('enable_permit_user_environment', { serverId, operationId }),
   setupSshKey: (serverId: string, operationId: string) =>
     invoke<SshKeySetupReport>('setup_ssh_key', { serverId, operationId }),
+  inspectRemoteTools: (serverId: string, operationId: string) =>
+    invoke<RemoteToolsInspection>('inspect_remote_tools', { serverId, operationId }),
+  startToolInstall: (serverId: string, operationId: string, toolIds: ToolId[]) =>
+    invoke<string>('start_tool_install', { serverId, operationId, toolIds }),
+  toolInstallSnapshot: (runId: string) =>
+    invoke<ToolInstallSnapshot>('get_tool_install_snapshot', { runId }),
+  cancelToolInstall: (runId: string) =>
+    invoke<void>('cancel_tool_install', { runId }),
   commands: (serverId: string) => invoke<ProxyCommands>('get_proxy_commands', { serverId }),
   saveSettings: (settings: Settings) => invoke<Settings>('save_settings', { settings }),
   setLocale: (locale: string) => invoke<void>('set_locale', { locale }),

@@ -21,7 +21,7 @@ use super::{
     handler::{HostKeyVerifier, PinnedHandler, Trust},
     remote_exec::{
         ListenerBindings, ListenerCheck, ListenerCheckError, RemoteEnvInspection, RemoteProbe,
-        parse_remote_env_inspection, run_probe,
+        parse_remote_env_inspection, run_probe, run_script_capture,
     },
 };
 use crate::{
@@ -523,6 +523,40 @@ impl SshSession {
                 ErrorCode::ListenerOutputInvalid,
                 "Remote authorized_keys update returned unexpected output",
             )),
+        }
+    }
+
+    pub(crate) async fn inspect_remote_tools(
+        &self,
+        proxy_url: &str,
+        stop: &CancellationToken,
+    ) -> AppResult<crate::remote_tools::RemoteToolsInspection> {
+        let script = crate::remote_tools::build_inspect_script();
+        let output = run_script_capture(
+            &self.handle,
+            script,
+            Duration::from_secs(20),
+            64 * 1024,
+            stop,
+        )
+        .await
+        .map_err(remote_exec_error)?;
+        let stdout = std::str::from_utf8(&output.stdout).unwrap_or_default();
+        Ok(crate::remote_tools::parse_inspect_output(stdout, proxy_url))
+    }
+
+    pub(crate) async fn open_session_channel(
+        &self,
+        stop: &CancellationToken,
+    ) -> AppResult<russh::Channel<client::Msg>> {
+        tokio::select! {
+            biased;
+            _ = stop.cancelled() => Err(cancelled()),
+            result = timeout(NETWORK_TIMEOUT, self.handle.channel_open_session()) => {
+                result
+                    .map_err(|_| ssh_timeout())?
+                    .map_err(|_| AppError::new(ErrorCode::ListenerExecUnavailable, "Could not open remote SSH channel"))
+            }
         }
     }
 

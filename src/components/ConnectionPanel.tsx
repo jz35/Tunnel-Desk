@@ -15,6 +15,7 @@ import {
   ShieldIcon,
   TerminalIcon,
   TrashIcon,
+  WrenchIcon,
 } from './Icons'
 
 function buildSparklinePoints(values: number[], width: number, height: number, maxVal: number): string {
@@ -33,10 +34,10 @@ function buildSparklinePoints(values: number[], width: number, height: number, m
   }).join(' ')
 }
 
-export function ConnectionPanel({ server, snapshot, traffic, busy, connect, disconnect, edit, remove, forget, local, diagnose, commands, openIdeCommands, enablePermitEnv, setupKey }:
+export function ConnectionPanel({ server, snapshot, traffic, busy, connect, disconnect, edit, remove, forget, local, diagnose, commands, openIdeCommands, enablePermitEnv, setupKey, openTools }:
   { server: Server; snapshot?: ConnectionSnapshot; traffic?: TrafficSeries; busy: boolean; connect: () => void; disconnect: () => void;
     edit: () => void; remove: () => void; forget: () => void; local: () => void; diagnose: () => void; commands: () => void;
-    openIdeCommands?: () => void; enablePermitEnv?: () => void; setupKey: () => void }) {
+    openIdeCommands?: () => void; enablePermitEnv?: () => void; setupKey: () => void; openTools?: () => void }) {
   const { locale, t } = useI18n()
   const state = snapshot?.state ?? 'disconnected'
   const active = isActive(snapshot)
@@ -134,6 +135,12 @@ export function ConnectionPanel({ server, snapshot, traffic, busy, connect, disc
           <PulseCheckIcon size={15} />
           {t.connection.remoteDiagnostics}
         </button>
+        {openTools && (
+          <button className="secondary" onClick={openTools} disabled={!connected}>
+            <WrenchIcon size={15} />
+            {t.connection.remoteTools}
+          </button>
+        )}
       </div>
 
       <div aria-live="polite" className="route-note">
