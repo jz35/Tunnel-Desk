@@ -197,6 +197,7 @@ impl Attempt<'_> {
             .host_keys
             .cancel_pending(self.context.operation_id);
         self.service.diagnostics.cancel_context(self.context);
+        self.service.remote_tools.cancel_context(self.context);
         let report = match session.as_mut() {
             Some(ssh) => ssh.cleanup().await,
             None => no_listener(),
@@ -535,6 +536,17 @@ impl Attempt<'_> {
                         }
                         RemoteSessionOp::InstallAuthorizedKey { public_key, reply } => {
                             let _ = reply.send(ssh.install_authorized_key(&public_key, self.stop).await);
+                        }
+                        RemoteSessionOp::InspectRemoteTools { reply } => {
+                            let scheme = match self.draft.proxy.protocol {
+                                ProxyProtocol::Http => "http",
+                                ProxyProtocol::Socks5 => "socks5h",
+                            };
+                            let proxy_url = format!("{scheme}://127.0.0.1:{}", self.draft.remote_port);
+                            let _ = reply.send(ssh.inspect_remote_tools(&proxy_url, self.stop).await);
+                        }
+                        RemoteSessionOp::OpenExecChannel { reply } => {
+                            let _ = reply.send(ssh.open_session_channel(self.stop).await);
                         }
                     }
                     None

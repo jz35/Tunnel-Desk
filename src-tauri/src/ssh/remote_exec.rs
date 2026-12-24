@@ -801,6 +801,159 @@ async fn run_probe_until(
     result
 }
 
+pub(super) async fn run_script_capture(
+    handle: &client::Handle<PinnedHandler>,
+    script: String,
+    timeout_dur: Duration,
+    max_bytes: usize,
+    stop: &CancellationToken,
+) -> Result<ExecOutput, ProbeOutcome> {
+    let deadline = Instant::now() + timeout_dur;
+    let channel = tokio::select! {
+        biased;
+        _ = stop.cancelled() => return Err(ProbeOutcome::Cancelled),
+        result = timeout_at(deadline, handle.channel_open_session()) => {
+            result.map_err(|_| ProbeOutcome::TimedOut)?.map_err(|_| ProbeOutcome::ExecUnavailable)?
+        }
+    };
+    let (mut read, write) = channel.split();
+    let exec = async {
+        write
+            .exec(true, script)
+            .await
+            .map_err(|_| ProbeOutcome::ExecUnavailable)?;
+        let mut stdout = Vec::new();
+        let mut stderr_len = 0;
+        let mut exit = None;
+        while let Some(message) = read.wait().await {
+            match message {
+                ChannelMsg::Data { data } => {
+                    if stdout.len() + data.len() > max_bytes {
+                        return Err(ProbeOutcome::InvalidOutput);
+                    }
+                    stdout.extend_from_slice(&data);
+                }
+                ChannelMsg::ExtendedData { data, .. } => {
+                    stderr_len += data.len();
+                    if stderr_len > OUTPUT_LIMIT {
+                        return Err(ProbeOutcome::InvalidOutput);
+                    }
+                }
+                ChannelMsg::ExitStatus { exit_status } => exit = Some(exit_status),
+                ChannelMsg::Failure => return Err(ProbeOutcome::ExecUnavailable),
+                ChannelMsg::ExitSignal { .. } => return Err(ProbeOutcome::InvalidOutput),
+                ChannelMsg::Close => break,
+                _ => {}
+            }
+        }
+        Ok(ExecOutput {
+            stdout,
+            exit,
+            stderr_len,
+        })
+    };
+    let result = tokio::select! {
+        biased;
+        _ = stop.cancelled() => Err(ProbeOutcome::Cancelled),
+        result = timeout_at(deadline, exec) => result.unwrap_or(Err(ProbeOutcome::TimedOut)),
+    };
+    if result.is_err() {
+        let _ = timeout(Duration::from_secs(2), write.close()).await;
+    }
+    result
+}
+
+fn drain_lines<F>(buf: &mut Vec<u8>, chunk: &[u8], on_line: &mut F)
+where
+    F: FnMut(String),
+{
+    const MAX_PARTIAL: usize = 8192;
+    for &byte in chunk {
+        if byte == b'\n' || byte == b'\r' {
+            if !buf.is_empty() {
+                let raw = String::from_utf8_lossy(buf);
+                let clean = crate::remote_tools::strip_ansi(&raw);
+                let trimmed = clean.trim_end();
+                if !trimmed.is_empty() {
+                    on_line(trimmed.to_owned());
+                }
+                buf.clear();
+            }
+        } else if buf.len() < MAX_PARTIAL {
+            buf.push(byte);
+        }
+    }
+}
+
+fn flush_line<F>(buf: &mut Vec<u8>, on_line: &mut F)
+where
+    F: FnMut(String),
+{
+    if !buf.is_empty() {
+        let raw = String::from_utf8_lossy(buf);
+        let clean = crate::remote_tools::strip_ansi(&raw);
+        let trimmed = clean.trim_end();
+        if !trimmed.is_empty() {
+            on_line(trimmed.to_owned());
+        }
+        buf.clear();
+    }
+}
+
+pub(crate) async fn stream_exec_channel<F>(
+    channel: russh::Channel<client::Msg>,
+    script: String,
+    timeout_dur: Duration,
+    stop: &CancellationToken,
+    mut on_line: F,
+) -> Result<u32, String>
+where
+    F: FnMut(String),
+{
+    let deadline = Instant::now() + timeout_dur;
+    let (mut read, write) = channel.split();
+    let exec = async {
+        write
+            .exec(true, script)
+            .await
+            .map_err(|_| "Failed to execute remote install script".to_owned())?;
+        let mut stdout_buf = Vec::new();
+        let mut stderr_buf = Vec::new();
+        let mut exit_code: Option<u32> = None;
+        while let Some(message) = read.wait().await {
+            match message {
+                ChannelMsg::Data { data } => {
+                    drain_lines(&mut stdout_buf, &data, &mut on_line);
+                }
+                ChannelMsg::ExtendedData { data, .. } => {
+                    drain_lines(&mut stderr_buf, &data, &mut on_line);
+                }
+                ChannelMsg::ExitStatus { exit_status } => exit_code = Some(exit_status),
+                ChannelMsg::Failure => {
+                    return Err("Remote shell rejected exec request".to_owned());
+                }
+                ChannelMsg::ExitSignal { signal_name, .. } => {
+                    return Err(format!("Remote command terminated by signal {signal_name:?}"));
+                }
+                ChannelMsg::Close => break,
+                _ => {}
+            }
+        }
+        flush_line(&mut stdout_buf, &mut on_line);
+        flush_line(&mut stderr_buf, &mut on_line);
+        exit_code.ok_or_else(|| "Remote command closed without exit status".to_owned())
+    };
+    let result = tokio::select! {
+        biased;
+        _ = stop.cancelled() => Err("Cancelled".to_owned()),
+        res = timeout_at(deadline, exec) => res.unwrap_or_else(|_| Err("Timed out".to_owned())),
+    };
+    if result.is_err() {
+        let _ = timeout(Duration::from_secs(2), write.close()).await;
+    }
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

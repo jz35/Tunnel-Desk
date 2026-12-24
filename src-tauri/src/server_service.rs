@@ -24,7 +24,11 @@ use crate::{
         AppSettings, AuthMethod, CredentialUpdate, MutationResult, Revision, SaveServerInput,
         SecretString, ServerDraft, ServerId, ServerView, identity_changed,
     },
-    ssh::RemoteEnvInspection,
+    remote_tools::{
+        RemoteToolsInspection, ToolId, ToolInstallManager, ToolInstallPhase, ToolInstallRunId,
+        ToolInstallSnapshot, ToolStepState, build_install_script, resolve_install_order,
+    },
+    ssh::{RemoteEnvInspection, stream_exec_channel},
     ssh_config::{SshConfigUpsert, upsert_ssh_config_entry},
     ssh_keys::{
         LocalSshKey, SshKeySetupReport, default_ssh_dir, ensure_local_ed25519_key,
@@ -43,6 +47,7 @@ pub struct ServerService {
     pub(crate) tunnels: TunnelManager,
     pub(crate) host_keys: HostKeyService,
     pub(crate) diagnostics: Diagnostics,
+    pub(crate) remote_tools: ToolInstallManager,
 }
 
 impl ServerService {
@@ -56,6 +61,7 @@ impl ServerService {
             tunnels: TunnelManager::default(),
             host_keys: HostKeyService::default(),
             diagnostics: Diagnostics::default(),
+            remote_tools: ToolInstallManager::default(),
         }
     }
 
@@ -181,6 +187,256 @@ impl ServerService {
 
     pub fn subscribe_diagnostics(&self) -> broadcast::Receiver<DiagnosticSnapshot> {
         self.diagnostics.subscribe()
+    }
+
+    pub fn subscribe_tool_installs(&self) -> broadcast::Receiver<ToolInstallSnapshot> {
+        self.remote_tools.subscribe()
+    }
+
+    pub fn tool_install_snapshot(&self, run_id: ToolInstallRunId) -> AppResult<ToolInstallSnapshot> {
+        self.remote_tools.snapshot(run_id)
+    }
+
+    pub fn cancel_tool_install(&self, run_id: ToolInstallRunId) -> AppResult<()> {
+        self.remote_tools.cancel(run_id)
+    }
+
+    pub async fn inspect_remote_tools(
+        &self,
+        id: ServerId,
+        operation: OperationId,
+    ) -> AppResult<RemoteToolsInspection> {
+        self.ensure_running()?;
+        let (active, _) = self
+            .tunnels
+            .connected(id)
+            .filter(|(_, context)| context.operation_id == operation)
+            .ok_or_else(stale_operation)?;
+        let (reply, rx) = oneshot::channel();
+        active
+            .remote_ops
+            .try_send(RemoteSessionOp::InspectRemoteTools { reply })
+            .map_err(|_| stale_operation())?;
+        tokio::select! {
+            biased;
+            _ = active.stop.cancelled() => Err(crate::host_keys::cancelled()),
+            res = tokio::time::timeout(Duration::from_secs(25), rx) => match res {
+                Ok(Ok(inner)) => inner,
+                Ok(Err(_)) => Err(stale_operation()),
+                Err(_) => Err(AppError::new(ErrorCode::SshTimeout, "Remote tools inspection timed out")),
+            }
+        }
+    }
+
+    pub async fn start_tool_install(
+        self: &Arc<Self>,
+        id: ServerId,
+        operation: OperationId,
+        tool_ids: Vec<ToolId>,
+    ) -> AppResult<ToolInstallRunId> {
+        if tool_ids.is_empty() {
+            return Err(AppError::new(
+                ErrorCode::Validation,
+                "Select at least one tool to install",
+            ));
+        }
+        self.ensure_running()?;
+        let (active, context) = self
+            .tunnels
+            .connected(id)
+            .filter(|(_, context)| context.operation_id == operation)
+            .ok_or_else(stale_operation)?;
+        let inspection = self.inspect_remote_tools(id, operation).await?;
+        let ordered = resolve_install_order(&tool_ids, &inspection);
+        if ordered.is_empty() {
+            return Err(AppError::new(
+                ErrorCode::Validation,
+                "Select at least one tool to install",
+            ));
+        }
+        let mut plan = Vec::with_capacity(ordered.len());
+        for tool_id in &ordered {
+            let script = build_install_script(*tool_id, &inspection.system, &inspection.proxy_url)?;
+            plan.push((*tool_id, script));
+        }
+
+        let (run_id, run_stop) = self.remote_tools.start(context, ordered)?;
+        let service = Arc::clone(self);
+        tokio::spawn(async move {
+            for (tool_id, script) in plan {
+                if run_stop.is_cancelled() || active.stop.is_cancelled() {
+                    service.remote_tools.mark_step(
+                        run_id,
+                        tool_id,
+                        ToolStepState::Cancelled,
+                        None,
+                        None,
+                    );
+                    service
+                        .remote_tools
+                        .finish(run_id, ToolInstallPhase::Cancelled, None);
+                    return;
+                }
+                service
+                    .remote_tools
+                    .mark_step(run_id, tool_id, ToolStepState::Running, None, None);
+                service
+                    .remote_tools
+                    .append_log(run_id, format!("--- [{}] ---", tool_id.as_str()));
+
+                let (reply, rx) = oneshot::channel();
+                if active
+                    .remote_ops
+                    .try_send(RemoteSessionOp::OpenExecChannel { reply })
+                    .is_err()
+                {
+                    let msg = "SSH session is no longer connected".to_owned();
+                    service.remote_tools.append_log(run_id, format!("ERROR: {msg}"));
+                    service.remote_tools.mark_step(
+                        run_id,
+                        tool_id,
+                        ToolStepState::Failed,
+                        None,
+                        Some(msg.clone()),
+                    );
+                    service
+                        .remote_tools
+                        .finish(run_id, ToolInstallPhase::Finished, Some(msg));
+                    return;
+                }
+
+                let channel_res = tokio::select! {
+                    biased;
+                    _ = run_stop.cancelled() => {
+                        service.remote_tools.mark_step(
+                            run_id,
+                            tool_id,
+                            ToolStepState::Cancelled,
+                            None,
+                            None,
+                        );
+                        service.remote_tools.finish(run_id, ToolInstallPhase::Cancelled, None);
+                        return;
+                    }
+                    _ = active.stop.cancelled() => {
+                        service.remote_tools.mark_step(
+                            run_id,
+                            tool_id,
+                            ToolStepState::Cancelled,
+                            None,
+                            None,
+                        );
+                        service.remote_tools.finish(run_id, ToolInstallPhase::Cancelled, None);
+                        return;
+                    }
+                    res = tokio::time::timeout(Duration::from_secs(20), rx) => match res {
+                        Ok(Ok(inner)) => inner,
+                        Ok(Err(_)) => Err(stale_operation()),
+                        Err(_) => Err(AppError::new(ErrorCode::SshTimeout, "Opening remote install channel timed out")),
+                    }
+                };
+                let channel = match channel_res {
+                    Ok(ch) => ch,
+                    Err(err) => {
+                        let msg = err.to_string();
+                        service.remote_tools.append_log(run_id, format!("ERROR: {msg}"));
+                        service.remote_tools.mark_step(
+                            run_id,
+                            tool_id,
+                            ToolStepState::Failed,
+                            None,
+                            Some(msg.clone()),
+                        );
+                        service
+                            .remote_tools
+                            .finish(run_id, ToolInstallPhase::Finished, Some(msg));
+                        return;
+                    }
+                };
+
+                let combined_stop = run_stop.child_token();
+                let cancel_watcher = active.stop.clone();
+                let watcher_token = combined_stop.clone();
+                let watcher = tokio::spawn(async move {
+                    tokio::select! {
+                        _ = cancel_watcher.cancelled() => watcher_token.cancel(),
+                        _ = watcher_token.cancelled() => {}
+                    }
+                });
+
+                let log_service = Arc::clone(&service);
+                let exec_res = stream_exec_channel(
+                    channel,
+                    script,
+                    Duration::from_secs(300),
+                    &combined_stop,
+                    |line| {
+                        log_service.remote_tools.append_log(run_id, line);
+                    },
+                )
+                .await;
+                watcher.abort();
+
+                if run_stop.is_cancelled() || active.stop.is_cancelled() {
+                    service.remote_tools.mark_step(
+                        run_id,
+                        tool_id,
+                        ToolStepState::Cancelled,
+                        None,
+                        None,
+                    );
+                    service
+                        .remote_tools
+                        .finish(run_id, ToolInstallPhase::Cancelled, None);
+                    return;
+                }
+
+                match exec_res {
+                    Ok(0) => {
+                        service.remote_tools.mark_step(
+                            run_id,
+                            tool_id,
+                            ToolStepState::Succeeded,
+                            Some(0),
+                            None,
+                        );
+                    }
+                    Ok(code) => {
+                        let msg = format!("{} exited with code {code}", tool_id.as_str());
+                        service.remote_tools.append_log(run_id, format!("ERROR: {msg}"));
+                        service.remote_tools.mark_step(
+                            run_id,
+                            tool_id,
+                            ToolStepState::Failed,
+                            Some(code),
+                            Some(msg.clone()),
+                        );
+                        service
+                            .remote_tools
+                            .finish(run_id, ToolInstallPhase::Finished, Some(msg));
+                        return;
+                    }
+                    Err(msg) => {
+                        service.remote_tools.append_log(run_id, format!("ERROR: {msg}"));
+                        service.remote_tools.mark_step(
+                            run_id,
+                            tool_id,
+                            ToolStepState::Failed,
+                            None,
+                            Some(msg.clone()),
+                        );
+                        service
+                            .remote_tools
+                            .finish(run_id, ToolInstallPhase::Finished, Some(msg));
+                        return;
+                    }
+                }
+            }
+            service
+                .remote_tools
+                .finish(run_id, ToolInstallPhase::Finished, None);
+        });
+        Ok(run_id)
     }
 
     pub async fn inspect_remote_env(
@@ -805,6 +1061,7 @@ impl ServerService {
 
     pub(crate) async fn shutdown(&self) -> AppResult<()> {
         self.closing.store(true, Ordering::Release);
+        self.remote_tools.cancel_all();
         let _gate = self.gate.lock().await;
         self.tunnels.shutdown().await?;
         let credentials = match &self.credentials {

@@ -87,6 +87,7 @@ impl DesktopState {
 fn bridge(window: WebviewWindow, service: &ServerService, stop: CancellationToken) {
     let mut connections = service.subscribe_connections();
     let mut diagnostics = service.subscribe_diagnostics();
+    let mut tool_installs = service.subscribe_tool_installs();
     let mut traffic = service.subscribe_traffic();
     let mut catalog = service.subscribe_catalog();
     tauri::async_runtime::spawn(async move {
@@ -101,6 +102,11 @@ fn bridge(window: WebviewWindow, service: &ServerService, stop: CancellationToke
                 event = diagnostics.recv() => match event {
                     Ok(snapshot) => { let _ = window.emit_to("main", "diagnostic_updated", snapshot); }
                     Err(RecvError::Lagged(_)) => { let _ = window.emit_to("main", "sync_required", ()); }
+                    Err(RecvError::Closed) => break,
+                },
+                event = tool_installs.recv() => match event {
+                    Ok(snapshot) => { let _ = window.emit_to("main", "tool_install_updated", snapshot); }
+                    Err(RecvError::Lagged(_)) => {}
                     Err(RecvError::Closed) => break,
                 },
                 event = traffic.recv() => match event {
@@ -236,6 +242,10 @@ pub fn run() {
             commands::inspect_remote_env,
             commands::enable_permit_user_environment,
             commands::setup_ssh_key,
+            commands::inspect_remote_tools,
+            commands::start_tool_install,
+            commands::get_tool_install_snapshot,
+            commands::cancel_tool_install,
             commands::get_proxy_commands,
             commands::get_settings,
             commands::save_settings,

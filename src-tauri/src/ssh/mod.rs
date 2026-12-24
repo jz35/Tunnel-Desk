@@ -10,4 +10,4 @@ pub use client::{ProbeTarget, ProxyProtocol, SshSession};
 pub use forwarding::TrafficCounters;
 pub(crate) use handler::HostKeyVerifier;
 pub use remote_exec::{RemoteEnvInspection, RemoteEnvSyncStatus, SshdDirectiveState};
-pub(crate) use remote_exec::curl_command;
+pub(crate) use remote_exec::{curl_command, shell_quote, stream_exec_channel};

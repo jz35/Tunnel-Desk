@@ -70,6 +70,7 @@ export interface Messages {
     cancelReconnect: string
     proxyCommands: string
     remoteDiagnostics: string
+    remoteTools: string
     healthHealthy: string
     healthStale: string
     healthDegraded: string
@@ -308,6 +309,54 @@ export interface Messages {
     partialError: (succeeded: number, failed: number, firstError: string) => string
     scanFailedFallback: string
   }
+  remoteTools: {
+    title: string
+    description: string
+    inspecting: string
+    inspectFailed: string
+    rescan: string
+    rootLabel: string
+    sudoLabel: string
+    nonRootLabel: string
+    proxyLabel: (url: string) => string
+    installedBadge: string
+    notInstalledBadge: string
+    requiresHint: (dep: string) => string
+    autoDepHint: string
+    needsPrivilegeHint: string
+    noPackageManagerHint: string
+    unsupportedPlatformHint: string
+    previewSummary: string
+    installSelected: (count: number) => string
+    installing: string
+    cancelInstall: string
+    progressTitle: string
+    logsTitle: string
+    completedNotice: string
+    cancelledNotice: string
+    failedNotice: (reason: string) => string
+    categories: {
+      essentials: string
+      ai: string
+      ml: string
+    }
+    tools: {
+      git: { name: string; description: string }
+      tmux: { name: string; description: string }
+      node: { name: string; description: string }
+      codex: { name: string; description: string }
+      uv: { name: string; description: string }
+      miniconda: { name: string; description: string }
+    }
+    stepStates: {
+      pending: string
+      running: string
+      succeeded: string
+      failed: string
+      skipped: string
+      cancelled: string
+    }
+  }
   validation: {
     missingServerFields: string
     missingKeyPath: string
@@ -407,6 +456,7 @@ export const messages: Record<Locale, Messages> = {
       cancelReconnect: '取消重连',
       proxyCommands: '代理命令',
       remoteDiagnostics: '远端诊断',
+      remoteTools: '工具箱',
       healthHealthy: '代理可用',
       healthStale: '代理诊断已过期',
       healthDegraded: '代理检查异常',
@@ -669,6 +719,54 @@ export const messages: Record<Locale, Messages> = {
         defaultProxyPort: '默认代理端口',
       },
     },
+    remoteTools: {
+      title: '远端工具箱',
+      description: '通过当前 SSH 反向隧道代理，按需探测并安装常用开发与深度学习工具。不会在连接时自动修改远端环境。',
+      inspecting: '正在探测远端环境…',
+      inspectFailed: '无法探测远端工具环境。',
+      rescan: '重新探测',
+      rootLabel: 'root',
+      sudoLabel: '免密 sudo',
+      nonRootLabel: '非 root',
+      proxyLabel: url => `代理 ${url}`,
+      installedBadge: '已安装',
+      notInstalledBadge: '未安装',
+      requiresHint: dep => `依赖 ${dep}`,
+      autoDepHint: '勾选时将自动一并安装缺失依赖。',
+      needsPrivilegeHint: '需要 root 或免密 sudo 权限',
+      noPackageManagerHint: '未检测到可用的系统包管理器',
+      unsupportedPlatformHint: '当前系统或架构暂不支持自动安装',
+      previewSummary: '预览将执行的命令',
+      installSelected: count => `安装已选 (${count})`,
+      installing: '正在安装…',
+      cancelInstall: '取消安装',
+      progressTitle: '安装进度',
+      logsTitle: '实时日志',
+      completedNotice: '所选工具安装完成，已刷新环境状态。',
+      cancelledNotice: '安装已取消。',
+      failedNotice: reason => `安装中止：${reason}`,
+      categories: {
+        essentials: '基础环境',
+        ai: 'AI Coding CLI',
+        ml: '深度学习与 Python',
+      },
+      tools: {
+        git: { name: 'Git', description: '版本控制工具（通过系统包管理器安装）。' },
+        tmux: { name: 'tmux', description: '终端复用工具，适合 GPU 训练后台保活。' },
+        node: { name: 'Node.js (LTS)', description: '官方 v22 LTS 运行时与 npm（Codex CLI 前置依赖）。' },
+        codex: { name: 'Codex CLI', description: 'OpenAI Codex 命令行工具（@openai/codex），优先链接至 /usr/local/bin。' },
+        uv: { name: 'uv', description: 'Astral 极速 Python 包与虚拟环境管理器（免 root）。' },
+        miniconda: { name: 'Miniconda', description: '轻量级 Conda 发行版，静默安装至 ~/miniconda3。' },
+      },
+      stepStates: {
+        pending: '等待中',
+        running: '安装中',
+        succeeded: '已完成',
+        failed: '失败',
+        skipped: '已跳过',
+        cancelled: '已取消',
+      },
+    },
     states: {
       disconnected: '未连接',
       checkingProxy: '检查本机代理',
@@ -738,6 +836,7 @@ export const messages: Record<Locale, Messages> = {
       staleOperation: '该连接操作已结束或已变化，请刷新后重试。',
       hostKeyConfirmationExpired: '主机指纹确认已过期，请重新连接。',
       diagnosticBusy: '已有诊断正在运行。',
+      toolInstallBusy: '当前服务器已有工具安装任务正在运行。',
       cleanupIncomplete: '尚未确认连接清理。请稍后重试。',
       validation: '输入不符合要求，请检查地址、端口或凭据长度。',
       listenerExecUnavailable: '远端 SSH 命令执行失败，请检查权限或稍后重试。',
@@ -818,6 +917,7 @@ export const messages: Record<Locale, Messages> = {
       cancelReconnect: 'Cancel Retry',
       proxyCommands: 'Proxy Commands',
       remoteDiagnostics: 'Remote Diagnostics',
+      remoteTools: 'Toolkit',
       healthHealthy: 'Proxy Healthy',
       healthStale: 'Diagnostics Stale',
       healthDegraded: 'Proxy Degraded',
@@ -1080,6 +1180,54 @@ export const messages: Record<Locale, Messages> = {
         defaultProxyPort: 'Default proxy port',
       },
     },
+    remoteTools: {
+      title: 'Remote Toolkit',
+      description: 'Inspect and install common developer and ML tools on demand through the active reverse tunnel proxy. Nothing is installed automatically on connect.',
+      inspecting: 'Inspecting remote environment…',
+      inspectFailed: 'Failed to inspect remote tools.',
+      rescan: 'Rescan',
+      rootLabel: 'root',
+      sudoLabel: 'sudo',
+      nonRootLabel: 'non-root',
+      proxyLabel: url => `Proxy ${url}`,
+      installedBadge: 'Installed',
+      notInstalledBadge: 'Not installed',
+      requiresHint: dep => `Requires ${dep}`,
+      autoDepHint: 'Missing dependencies are selected automatically.',
+      needsPrivilegeHint: 'Requires root or passwordless sudo',
+      noPackageManagerHint: 'No supported package manager detected',
+      unsupportedPlatformHint: 'Not supported on this OS or CPU architecture',
+      previewSummary: 'Preview install command',
+      installSelected: count => `Install selected (${count})`,
+      installing: 'Installing…',
+      cancelInstall: 'Cancel install',
+      progressTitle: 'Install Progress',
+      logsTitle: 'Live Output',
+      completedNotice: 'Selected tools installed and environment refreshed.',
+      cancelledNotice: 'Installation cancelled.',
+      failedNotice: reason => `Installation stopped: ${reason}`,
+      categories: {
+        essentials: 'Essentials',
+        ai: 'AI Coding CLI',
+        ml: 'ML & Python',
+      },
+      tools: {
+        git: { name: 'Git', description: 'Version control via the system package manager.' },
+        tmux: { name: 'tmux', description: 'Terminal multiplexer for long-running GPU jobs.' },
+        node: { name: 'Node.js (LTS)', description: 'Official v22 LTS runtime & npm (required by Codex CLI).' },
+        codex: { name: 'Codex CLI', description: 'OpenAI Codex CLI (@openai/codex), linked to /usr/local/bin when privileged.' },
+        uv: { name: 'uv', description: 'Fast Python package and environment manager from Astral.' },
+        miniconda: { name: 'Miniconda', description: 'Lightweight Conda distribution installed silently to ~/miniconda3.' },
+      },
+      stepStates: {
+        pending: 'Pending',
+        running: 'Installing',
+        succeeded: 'Done',
+        failed: 'Failed',
+        skipped: 'Skipped',
+        cancelled: 'Cancelled',
+      },
+    },
     states: {
       disconnected: 'Disconnected',
       checkingProxy: 'Checking Local Proxy',
@@ -1149,6 +1297,7 @@ export const messages: Record<Locale, Messages> = {
       staleOperation: 'This connection operation has already ended or changed. Please refresh and retry.',
       hostKeyConfirmationExpired: 'Host key confirmation expired. Please reconnect.',
       diagnosticBusy: 'A diagnostic check is already running.',
+      toolInstallBusy: 'A tool installation is already running for this server.',
       cleanupIncomplete: 'Tunnel cleanup is not yet confirmed. Please retry shortly.',
       validation: 'Invalid input. Check host, ports, or credential length.',
       listenerExecUnavailable: 'Remote SSH command execution failed. Check permissions and try again.',

@@ -8,6 +8,7 @@ import { Dialog } from './components/Dialog'
 import { HostKeyDialog } from './components/HostKeyDialog'
 import { BrandLogo, CloseIcon, PlusIcon, PowerIcon } from './components/Icons'
 import { ProxyCommandsDialog, type CommandTab } from './components/ProxyCommandsDialog'
+import { RemoteToolsDialog } from './components/RemoteToolsDialog'
 import { ServerEditor } from './components/ServerEditor'
 import { ServerSidebar } from './components/ServerSidebar'
 import { SettingsDialog } from './components/SettingsDialog'
@@ -26,7 +27,7 @@ function initialTheme(): Theme {
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
 }
 
-type Panel = 'add' | 'edit' | 'delete' | 'forget' | 'credential' | 'local' | 'remote' | 'commands' | 'settings' | 'import'
+type Panel = 'add' | 'edit' | 'delete' | 'forget' | 'credential' | 'local' | 'remote' | 'commands' | 'settings' | 'import' | 'tools'
 type Notice = { text: string; error?: boolean }
 type Modal = { kind: Panel; serverId?: string; commandsTab?: CommandTab }
 
@@ -122,6 +123,7 @@ export function App() {
           edit={() => show('edit')} remove={() => show('delete')} forget={() => show('forget')}
           local={() => show('local')} diagnose={() => show('remote')}
           commands={() => show('commands', 'bash')} openIdeCommands={() => show('commands', 'ide')}
+          openTools={() => show('tools')}
           enablePermitEnv={() => void run(async () => {
             if (!snapshot?.operationId) return
             const inspection = await desktop.enablePermitUserEnvironment(server.id, snapshot.operationId)
@@ -198,6 +200,11 @@ export function App() {
           operationId={store.connections[modalServer.id]?.state === 'connected' ? store.connections[modalServer.id].operationId : null}
           diagnostics={store.diagnostics} close={close} apply={value => dispatch({ type: 'diagnostic', value })} />}
         {modal?.kind === 'commands' && modalServer && <ProxyCommandsDialog serverId={modalServer.id} initialTab={modal.commandsTab} close={close} />}
+        {modal?.kind === 'tools' && modalServer && <RemoteToolsDialog
+          key={'tools-' + modalServer.id + '-' + (store.connections[modalServer.id]?.operationId ?? '')}
+          server={modalServer}
+          operationId={store.connections[modalServer.id]?.state === 'connected' ? store.connections[modalServer.id].operationId : null}
+          close={close} />}
         {modal?.kind === 'settings' && <SettingsDialog current={settings} close={close} save={async draft => {
           try { await desktop.saveSettings(draft); close(); setNotice({ text: t.settings.savedNotice }); await refreshAfterMutation() }
           catch (err) { if (errorCode(err) === 'revisionConflict') await refreshAfterMutation(); throw err }

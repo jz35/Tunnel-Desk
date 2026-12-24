@@ -17,6 +17,7 @@ use crate::{
         SecretString, ServerDraft, ServerId, ServerView,
     },
     proxy_commands::ProxyCommandBundle,
+    remote_tools::{RemoteToolsInspection, ToolId, ToolInstallRunId, ToolInstallSnapshot},
     ssh::RemoteEnvInspection,
     ssh_config::{SshConfigEntry, scan_default_ssh_config, scan_ssh_config_file},
     ssh_keys::SshKeySetupReport,
@@ -392,6 +393,51 @@ pub(crate) async fn setup_ssh_key(
 ) -> Response<SshKeySetupReport> {
     let (service, _) = desktop.access(&window).await?;
     Ok(service.setup_ssh_key(server_id, operation_id).await?)
+}
+
+#[tauri::command]
+pub(crate) async fn inspect_remote_tools(
+    window: WebviewWindow,
+    desktop: State<'_, DesktopState>,
+    server_id: ServerId,
+    operation_id: OperationId,
+) -> Response<RemoteToolsInspection> {
+    let (service, _) = desktop.access(&window).await?;
+    Ok(service.inspect_remote_tools(server_id, operation_id).await?)
+}
+
+#[tauri::command]
+pub(crate) async fn start_tool_install(
+    window: WebviewWindow,
+    desktop: State<'_, DesktopState>,
+    server_id: ServerId,
+    operation_id: OperationId,
+    tool_ids: Vec<ToolId>,
+) -> Response<ToolInstallRunId> {
+    let (service, _) = desktop.access(&window).await?;
+    Ok(service
+        .start_tool_install(server_id, operation_id, tool_ids)
+        .await?)
+}
+
+#[tauri::command]
+pub(crate) async fn get_tool_install_snapshot(
+    window: WebviewWindow,
+    desktop: State<'_, DesktopState>,
+    run_id: ToolInstallRunId,
+) -> Response<ToolInstallSnapshot> {
+    let (service, _) = desktop.access(&window).await?;
+    Ok(service.tool_install_snapshot(run_id)?)
+}
+
+#[tauri::command]
+pub(crate) async fn cancel_tool_install(
+    window: WebviewWindow,
+    desktop: State<'_, DesktopState>,
+    run_id: ToolInstallRunId,
+) -> Response<()> {
+    let (service, _) = desktop.access(&window).await?;
+    Ok(service.cancel_tool_install(run_id)?)
 }
 
 #[tauri::command]

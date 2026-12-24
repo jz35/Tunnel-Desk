@@ -44,6 +44,7 @@ pub enum ErrorCode {
     TransportLost,
     CleanupIncomplete,
     DiagnosticBusy,
+    ToolInstallBusy,
     HostKeyConfirmationRequired,
 }
 

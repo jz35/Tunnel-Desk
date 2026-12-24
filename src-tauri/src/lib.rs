@@ -10,6 +10,7 @@ pub mod events;
 pub mod host_keys;
 pub mod models;
 pub mod proxy_commands;
+pub mod remote_tools;
 pub mod server_service;
 pub mod ssh;
 pub mod ssh_config;
