@@ -5,6 +5,13 @@ All notable changes to **TunnelDesk** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.5] - 2026-12-25
+
+### Added
+- **Remote Toolkit (Post-Connect On-Demand Tool Installer)**:
+  - Added read-only remote environment inspection (`inspect_remote_tools`) detecting OS, CPU architecture, package manager (`apt`/`dnf`/`yum`/`apk`/`brew`), privilege level (`root` / passwordless `sudo`), and installation status/versions for 6 Tier-1 tools: **Git**, **tmux**, **Node.js (LTS v22)**, **Codex CLI (`@openai/codex`)**, **uv**, and **Miniconda**.
+  - Added non-blocking streaming remote installer (`start_tool_install` / `cancel_tool_install` / `tool_install_updated`) with allowlisted Rust-generated scripts, automatic dependency resolution (auto-selecting `Node.js` when `Codex CLI` is chosen), proxy injection (`http_proxy`/`https_proxy` & `apt-get Acquire::*::Proxy`), `/usr/local/bin` symlinking for non-interactive SSH compatibility, command preview, and live terminal log output.
+
 ## [0.2.4] - 2026-12-21
 
 ### Added
